@@ -751,8 +751,40 @@ function autoOpenCorpses(s) {
   }
 }
 
+// The scene exposes a container flag and graphics, not a shard-specific class.
+const BAG_REAGENTS = new Set([0xf7a, 0xf7b, 0xf84, 0xf85, 0xf86, 0xf88, 0xf8c, 0xf8d]);
+function containerCategory(it) {
+  const g = it.g;
+  if (it.c) return "Containers";
+  if (g >= 0x0eed && g <= 0x0eef) return "Gold";
+  if (g === BANDAGE_GRAPHIC) return "Bandages";
+  if (g >= 0x0f06 && g <= 0x0f0d) return "Potions";
+  if (BAG_REAGENTS.has(g)) return "Reagents";
+  if (isSpellbook(g)) return "Spellbooks";
+  if (WEAPON_ABILITIES[g]) return "Weapons";
+  return "Other";
+}
+
+function containerRows(items, search) {
+  const order = search.bar.hidden ? "server" : search.order.value;
+  const names = !search.bar.hidden && search.names.checked;
+  const rows = items.map(it => ({
+    it, category: order === "type" ? containerCategory(it) : "",
+    name: names || order === "name" ? itemPlateName(it) : "",
+  }));
+  if (order === "type") {
+    // Stable within each section. Unrecognized graphics come last.
+    rows.sort((a, b) => (a.category === "Other") - (b.category === "Other")
+      || a.category.localeCompare(b.category));
+  } else if (order === "name") {
+    const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+    rows.sort((a, b) => !a.name - !b.name || collator.compare(a.name, b.name));
+  }
+  return rows;
+}
+
 // The search field lives outside the body so polling cannot interrupt typing.
-function addContainerSearch(win) {
+function addContainerSearch(win, serial) {
   const bar = document.createElement("div");
   bar.className = "cont-search";
   bar.hidden = true;
@@ -768,7 +800,22 @@ function addContainerSearch(win) {
   const empty = document.createElement("div");
   empty.className = "cont-empty";
   empty.textContent = "No matching items";
-  win.search = { bar, input, count, empty };
+  const tools = document.createElement("div");
+  tools.className = "cont-tools";
+  tools.innerHTML = '<label><input type="checkbox" class="cont-names"> Names</label>'
+    + '<select class="cont-order" aria-label="Item order">'
+    + '<option value="server">Server order</option><option value="type">By type</option>'
+    + '<option value="name">By name</option></select>';
+  const names = tools.querySelector(".cont-names");
+  const order = tools.querySelector(".cont-order");
+  bar.appendChild(tools);
+  win.search = { bar, input, count, empty, names, order };
+  for (const control of [names, order]) {
+    control.addEventListener("change", () => {
+      win.body.scrollTop = 0;
+      refreshContainer(serial);
+    });
+  }
   input.addEventListener("input", () => {
     win.body.scrollTop = 0;
     filterContainer(win);
@@ -789,15 +836,22 @@ function filterContainer(win) {
   const query = input.value.trim().toLowerCase();
   const graphic = /^(?:0x[0-9a-f]+|[0-9]+)$/.test(query) ? Number(query) : null;
   const cells = win.body.querySelectorAll(".cont-item");
+  const visible = new Set();
   let matches = 0;
   for (const cell of cells) {
     const g = Number(cell.dataset.g);
     // Reuse the nameplate cache and its per-graphic in-flight guard. No OPL
-    // requests to the shard, and no asset lookups until someone searches.
+    // requests to the shard.
     const hit = graphic !== null ? g === graphic
       : !query || itemPlateName(cell.dataset).toLowerCase().includes(query);
     cell.hidden = !hit;
-    if (hit) matches++;
+    if (hit) {
+      matches++;
+      if (cell.dataset.category) visible.add(cell.dataset.category);
+    }
+  }
+  for (const heading of win.body.querySelectorAll(".cont-category")) {
+    heading.hidden = !visible.has(heading.textContent);
   }
   count.textContent = matches + "/" + cells.length;
   if (cells.length && !matches) win.body.appendChild(empty);
@@ -844,7 +898,7 @@ function openContainer(serial) {
   view.className = "cont-view";
   el.appendChild(view);
   const win = { el, body, label, view, gridView: false, _sig: null };
-  addContainerSearch(win);
+  addContainerSearch(win, serial);
   view.addEventListener("click", () => {
     win.gridView = !win.gridView;
     refreshContainer(serial);
@@ -893,14 +947,15 @@ function containerSignature(scene, serial) {
   const head = `${gid}:${info.g | 0}:${info.name || ""}:${settings.gridContainers ? 1 : 0}:${settings.gridLoot ? 1 : 0}:${settings.containerScale | 0}`;
   // A name can arrive after the user starts searching, with no item movement.
   const search = dialogWindow("containers", serial)?.search;
-  const searching = search && !search.bar.hidden && search.input.value.trim();
+  const needsNames = search && !search.bar.hidden
+    && (search.input.value.trim() || search.names.checked || search.order.value === "name");
   return head + "|" + ((scene && scene.contItems) || [])
     .filter((it) => (it.cont >>> 0) === serial)
     // `hue` belongs here for the same reason the amount does: a dye changes the
     // icon's art request without touching serial/graphic/amount, and a signature
     // that missed it would leave the grid showing the item's old colour.
     .map((it) => `${it.serial >>> 0}:${it.g}:${it.amount | 0}:${it.hue | 0}:${it.x | 0}:${it.y | 0}`
-      + (searching ? ":" + (scene.opl?.[it.serial]?.[0] || staticNameCache.get(it.g) || "") : "")).join(",");
+      + ":" + (it.c | 0) + (needsNames ? ":" + (scene.opl?.[it.serial]?.[0] || staticNameCache.get(it.g) || "") : "")).join(",");
 }
 function refreshContainer(serial) {
   serial = serial >>> 0;
@@ -1090,10 +1145,19 @@ function refreshContainer(serial) {
     if (!authentic) body.innerHTML = '<div class="cont-empty">(empty)</div>';
     return;
   }
-  for (const it of items) {
+  let section = "";
+  for (const { it, category, name } of containerRows(items, win.search)) {
+    if (category !== section) {
+      section = category;
+      const heading = document.createElement("div");
+      heading.className = "cont-category";
+      heading.textContent = category;
+      body.appendChild(heading);
+    }
     const itemSerial = it.serial >>> 0;
     const cell = document.createElement("div");
     cell.className = "cont-item";
+    if (category) cell.dataset.category = category;
     cell.draggable = false;                // pointer-drag (held-on-cursor), not native HTML5 drag
     cell.dataset.serial = itemSerial;
     cell.dataset.g = it.g;
@@ -1117,6 +1181,14 @@ function refreshContainer(serial) {
       const a = document.createElement("span");
       a.className = "cont-amt"; a.textContent = it.amount;
       cell.appendChild(a);
+    }
+    if (!win.search.bar.hidden && win.search.names.checked) {
+      cell.classList.add("cont-named");
+      const label = document.createElement("span");
+      label.className = "cont-name";
+      label.textContent = name || "0x" + it.g.toString(16).toUpperCase().padStart(4, "0");
+      label.title = label.textContent;
+      cell.appendChild(label);
     }
     if (loot) {
       // Single click takes it. Safe to add alongside the drag machinery below:

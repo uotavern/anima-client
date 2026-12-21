@@ -550,3 +550,56 @@ test("loot all never acts on a filtered grid", () => {
   ok(winOf(ctx).el.querySelector(".cont-search").hidden);
   ok(winOf(ctx).body.querySelector(".loot-all"));
 });
+
+function setBagOption(ctx, selector, value) {
+  const control = winOf(ctx).el.querySelector(selector);
+  if (control.type === "checkbox") control.checked = value;
+  else control.value = value;
+  control.dispatchEvent(ctx.event("change"));
+}
+
+test("grouping a grid hides empty headings and preserves the server order and coordinates", () => {
+  const ctx = world(contCtx(), { gump: 60, items: [
+    { serial: 1, g: 100, x: 30 }, { serial: 2, g: 0xf0c }, { serial: 3, g: 22, c: 1 },
+    { serial: 4, g: 0xf51 }, { serial: 5, g: 0xf07 },
+  ] });
+  ctx.run(`scene.opl = {2:["Heal"],5:["Cure"]}; openContainer(${BAG})`);
+  const win = winOf(ctx);
+  const ids = () => Array.from(cells(ctx), cell => Number(cell.dataset.serial));
+  const headings = () => Array.from(win.body.querySelectorAll(".cont-category")).filter(h => !h.hidden).map(h => h.textContent);
+  win.view.click();
+  setBagOption(ctx, ".cont-order", "type");
+  deepEq(headings(), ["Containers", "Potions", "Weapons", "Other"]);
+  deepEq(ids(), [3, 2, 5, 4, 1]);
+  searchBag(ctx, "heal");
+  deepEq(headings(), ["Potions"]);
+  searchBag(ctx, "");
+  win.view.click();
+  deepEq(ids(), [1, 2, 3, 4, 5]);
+  eq(cells(ctx)[0].style.left, "30px");
+  deepEq(headings(), []);
+  win.view.click();
+  setBagOption(ctx, ".cont-order", "server");
+  deepEq(ids(), [1, 2, 3, 4, 5]);
+  deepEq(ctx.sent, []);
+});
+
+test("optional names handle missing and late data and sort literal labels safely", () => {
+  const ctx = world(contCtx(), { gump: 60, items: [
+    { serial: 1, g: 10 }, { serial: 2, g: 11 }, { serial: 3, g: 12 },
+  ] });
+  ctx.run(`settings.gridContainers = true; scene.opl = {1:["Zinc"],2:["Apple <img>"]};
+    staticNameCache.set(12, null); openContainer(${BAG})`);
+  const win = winOf(ctx);
+  const labels = () => Array.from(win.body.querySelectorAll(".cont-name"), el => el.textContent);
+  deepEq(labels(), []);
+  setBagOption(ctx, ".cont-names", true);
+  deepEq(labels(), ["Zinc", "Apple <img>", "0x000C"]);
+  eq(win.body.querySelectorAll("img").length, 3);
+  setBagOption(ctx, ".cont-order", "name");
+  deepEq(labels(), ["Apple <img>", "Zinc", "0x000C"]);
+  ctx.run('syncDialogFamily(dialogFamily("containers"), scene); scene.opl[3]=["Pear"]; syncDialogFamily(dialogFamily("containers"), scene)');
+  deepEq(labels(), ["Apple <img>", "Pear", "Zinc"]);
+  cells(ctx)[1].dispatchEvent(ctx.event("dblclick"));
+  deepEq(ctx.sent, ["use:3"]);
+});

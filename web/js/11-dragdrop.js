@@ -82,6 +82,8 @@ function alphaMaskFor(img) {
 // pixels of answers true, so an undecodable icon behaves exactly as it did
 // before rather than becoming unclickable.
 function cellOpaqueAt(cell, clientX, clientY) {
+  // A named grid row includes a text label outside the icon's pixel mask.
+  if (cell.classList.contains("cont-named")) return true;
   const img = cell.querySelector && cell.querySelector("img");
   if (!img) return true;
   const m = alphaMaskFor(img);
