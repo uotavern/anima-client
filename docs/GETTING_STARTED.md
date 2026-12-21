@@ -47,7 +47,9 @@ one-click loot view.
 
 Turn on **Names** for labeled rows. Unnamed items show their hexadecimal
 graphic ID. Choose **By type** to group common items such as potions, reagents
-and weapons, or **By name** for alphabetical order. Types depend on item
+and weapons, **By name** for alphabetical order, or **Largest first** for descending
+stack size. When a visible stack contains multiple items, the total under
+the controls counts individual items in the current results. Types depend on item
 graphics and the container flag, so custom items may appear under **Other**
 or share a category with a standard item. **Server order** clears sorting.
 These choices apply only to the open bag and never rearrange items on the server.

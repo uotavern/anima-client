@@ -765,17 +765,35 @@ function containerCategory(it) {
   return "Other";
 }
 
+// A corpse carries its body graphic in the amount field.
+function containerQuantity(it) {
+  return Number(it.g) === CORPSE_GRAPHIC ? 1 : Math.max(1, it.amount | 0);
+}
+
+function containerItemName(it) {
+  // ServUO's 1050039 includes the stack size. Only strip an exact count
+  // prefix on a stack. The tile-name fallback needs no quantity prefix either.
+  const label = oplName(it.serial);
+  const amount = containerQuantity(it);
+  if (label && amount > 1 && label.startsWith(amount + " ")) {
+    return label.slice(String(amount).length).trim() || label;
+  }
+  return label || itemPlateName({ serial: it.serial, g: it.g });
+}
+
 function containerRows(items, search) {
   const order = search.bar.hidden ? "server" : search.order.value;
   const names = !search.bar.hidden && search.names.checked;
   const rows = items.map(it => ({
     it, category: order === "type" ? containerCategory(it) : "",
-    name: names || order === "name" ? itemPlateName(it) : "",
+    name: names || order === "name" ? containerItemName(it) : "",
   }));
   if (order === "type") {
     // Stable within each section. Unrecognized graphics come last.
     rows.sort((a, b) => (a.category === "Other") - (b.category === "Other")
       || a.category.localeCompare(b.category));
+  } else if (order === "amount") {
+    rows.sort((a, b) => containerQuantity(b.it) - containerQuantity(a.it));
   } else if (order === "name") {
     const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
     rows.sort((a, b) => !a.name - !b.name || collator.compare(a.name, b.name));
@@ -805,11 +823,15 @@ function addContainerSearch(win, serial) {
   tools.innerHTML = '<label><input type="checkbox" class="cont-names"> Names</label>'
     + '<select class="cont-order" aria-label="Item order">'
     + '<option value="server">Server order</option><option value="type">By type</option>'
-    + '<option value="name">By name</option></select>';
+    + '<option value="name">By name</option><option value="amount">Largest first</option></select>';
   const names = tools.querySelector(".cont-names");
   const order = tools.querySelector(".cont-order");
   bar.appendChild(tools);
-  win.search = { bar, input, count, empty, names, order };
+  const total = document.createElement("span");
+  total.className = "cont-total";
+  total.title = "Total quantity of visible items";
+  bar.appendChild(total);
+  win.search = { bar, input, count, empty, names, order, total };
   for (const control of [names, order]) {
     control.addEventListener("change", () => {
       win.body.scrollTop = 0;
@@ -831,22 +853,23 @@ function addContainerSearch(win, serial) {
 }
 
 function filterContainer(win) {
-  const { bar, input, count, empty } = win.search;
+  const { bar, input, count, empty, total } = win.search;
   if (bar.hidden) return;
   const query = input.value.trim().toLowerCase();
   const graphic = /^(?:0x[0-9a-f]+|[0-9]+)$/.test(query) ? Number(query) : null;
   const cells = win.body.querySelectorAll(".cont-item");
   const visible = new Set();
-  let matches = 0;
+  let matches = 0, quantity = 0;
   for (const cell of cells) {
     const g = Number(cell.dataset.g);
     // Reuse the nameplate cache and its per-graphic in-flight guard. No OPL
     // requests to the shard.
     const hit = graphic !== null ? g === graphic
-      : !query || itemPlateName(cell.dataset).toLowerCase().includes(query);
+      : !query || containerItemName(cell.dataset).toLowerCase().includes(query);
     cell.hidden = !hit;
     if (hit) {
       matches++;
+      quantity += containerQuantity(cell.dataset);
       if (cell.dataset.category) visible.add(cell.dataset.category);
     }
   }
@@ -854,6 +877,8 @@ function filterContainer(win) {
     heading.hidden = !visible.has(heading.textContent);
   }
   count.textContent = matches + "/" + cells.length;
+  total.hidden = quantity === matches;
+  total.textContent = quantity + " items";
   if (cells.length && !matches) win.body.appendChild(empty);
   else empty.remove();
 }
@@ -1177,7 +1202,7 @@ function refreshContainer(serial) {
     img.draggable = false;                  // let the cell own the drag
     img.onerror = () => { img.style.visibility = "hidden"; };
     cell.appendChild(img);
-    if ((it.amount | 0) > 1) {
+    if (containerQuantity(it) > 1) {
       const a = document.createElement("span");
       a.className = "cont-amt"; a.textContent = it.amount;
       cell.appendChild(a);

@@ -603,3 +603,45 @@ test("optional names handle missing and late data and sort literal labels safely
   cells(ctx)[1].dispatchEvent(ctx.event("dblclick"));
   deepEq(ctx.sent, ["use:3"]);
 });
+
+test("sorting names ignores stack counts but retains genuine numeric names", () => {
+  const ctx = world(contCtx(), { gump: 60, items: [
+    { serial: 1, g: 10, amount: 2, st: 1 }, { serial: 2, g: 11, amount: 120, st: 1 },
+    { serial: 3, g: 12, amount: 1 }, { serial: 4, g: 13, amount: 2, st: 1 },
+  ] });
+  ctx.run(`settings.gridContainers = true;
+    scene.opl = {1:["2 Zinc"], 3:["Bandage"], 4:["10 Copper"]};
+    staticNameCache.set(11, "Apple"); openContainer(${BAG})`);
+  setBagOption(ctx, ".cont-names", true);
+  setBagOption(ctx, ".cont-order", "name");
+  const rows = Array.from(cells(ctx));
+  deepEq(rows.map(c => c.querySelector(".cont-name").textContent), ["10 Copper", "Apple", "Bandage", "Zinc"]);
+  eq(rows[1].querySelector(".cont-amt").textContent, "120");
+  eq(rows[3].querySelector(".cont-amt").textContent, "2");
+});
+
+test("largest stacks first, with filtered totals and no corpse body ID counted as quantity", () => {
+  const ctx = world(contCtx(), { gump: 60, items: [
+    { serial: 1, g: 0x2006, amount: 400 }, { serial: 2, g: 2, amount: 3 },
+    { serial: 3, g: 2, amount: 25 }, { serial: 4, g: 4, amount: 25 },
+  ] });
+  ctx.run(`settings.gridContainers = true; openContainer(${BAG})`);
+  const win = winOf(ctx);
+  const ids = () => Array.from(cells(ctx), c => +c.dataset.serial);
+  const total = win.el.querySelector(".cont-total");
+  setBagOption(ctx, ".cont-order", "amount");
+  deepEq(ids(), [3, 4, 2, 1]);
+  eq(total.textContent, "54 items");
+  eq(cells(ctx)[3].querySelector(".cont-amt"), null);
+  searchBag(ctx, "2");
+  eq(total.textContent, "28 items");
+  ctx.run('scene.contItems[1].amount = 30; syncDialogFamily(dialogFamily("containers"), scene)');
+  eq(total.textContent, "55 items");
+  deepEq(ids(), [2, 3, 4, 1]);
+  searchBag(ctx, "999");
+  ok(total.hidden);
+  searchBag(ctx, "");
+  setBagOption(ctx, ".cont-order", "server");
+  deepEq(ids(), [1, 2, 3, 4]);
+  deepEq(ctx.sent, []);
+});
