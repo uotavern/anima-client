@@ -164,6 +164,8 @@ test("the signature carries everything that changes the LOOK but not the items",
     ["the container scale", "settings.containerScale = 150;"],
     ["an item's hue", "scene.contItems[0].hue = 33;"],
     ["an item's amount", "scene.contItems[0].amount = 9;"],
+    ["an item moving horizontally", "scene.contItems[0].x = 50;"],
+    ["an item moving vertically", "scene.contItems[0].y = 50;"],
   ];
   for (const [why, mutate] of moved) {
     const c = world(contCtx(), { gump: 0x3C, contInfo: { g: 0x0E79, name: "a pouch" },
@@ -430,4 +432,52 @@ test("with no backpack there is nowhere to loot into, and it says so instead of 
   cells(ctx)[0].click();
   deepEq(ctx.sent, [], "no half-move — the lift alone would leave it on the cursor");
   ok(ctx.run("localJournal.some((l) => /No backpack/i.test(l.text))"), "and the journal says why");
+});
+
+test("spread overlapping items in one bag and restore the latest server positions", () => {
+  const ctx = world(contCtx(), { gump: 60, items: [
+    { serial: 1, g: 2, x: 40, y: 50 }, { serial: 2, g: 3, x: 40, y: 50 },
+  ] });
+  ctx.run(`scene.contGumps[42] = 60; openContainer(42); openContainer(${BAG})`);
+  const win = winOf(ctx), view = win.el.querySelector(".cont-view");
+  ok(view && !view.hidden, "the bag offers a grid");
+  view.click();
+  ok(win.body.classList.contains("cont-grid"));
+  ok(!cells(ctx)[0].style.position && !cells(ctx)[1].style.position);
+  ok(winOf(ctx, 42).body.classList.contains("cont-art"));
+  eq(ctx.run("settings.gridContainers"), false);
+  ctx.run("scene.contItems[1].x = 75; refreshOpenContainers()");
+  ok(win.body.classList.contains("cont-grid"));
+  view.click();
+  eq(cells(ctx)[1].style.left, "75px");
+  deepEq(ctx.sent, [], "switching views never moves an item on the server");
+  view.click();
+  ctx.run(`closeContainer(${BAG}); openContainer(${BAG})`);
+  ok(winOf(ctx).body.classList.contains("cont-art"));
+});
+
+test("missing bag art rebuilds flowing cells and stale image callbacks cannot resize the grid", () => {
+  const ctx = world(contCtx(), { gump: 60, items: [{ serial: 1, g: 2, x: 40, y: 50 }] });
+  ctx.run(`openContainer(${BAG})`);
+  const win = winOf(ctx), old = win.body.querySelector(".cont-bg");
+  ctx.run("refreshOpenContainers()");
+  old.onerror();
+  ok(win.body.classList.contains("cont-art"));
+  win.body.querySelector(".cont-bg").onerror();
+  ok(win.body.classList.contains("cont-grid"));
+  ok(!cells(ctx)[0].style.position);
+  old.naturalWidth = 300;
+  old.onload();
+  eq(win.el.style.width, "");
+  win.el.querySelector(".cont-view").click();
+  ok(win.body.querySelector(".cont-bg"), "retry art");
+});
+
+test("pending, forced grid and loot views have no bag layout switch", () => {
+  for (const gump of [undefined, null, 9, 60]) {
+    const ctx = world(contCtx(), { gump });
+    if (gump === 60) ctx.run("settings.gridContainers = true");
+    ctx.run(`openContainer(${BAG})`);
+    ok(winOf(ctx).el.querySelector(".cont-view").hidden);
+  }
 });

@@ -903,6 +903,14 @@
          so the title-bar ✕ is redundant chrome — hiding it also removes the
          awkward gap it left in the narrow grid title bar. */
       .container-win .gump-close { display: none; }
+      .cont-view {
+        display: block; margin: 4px auto; padding: 4px 12px; min-height: 26px;
+        border: 1px solid #536478; border-radius: 6px; background: #151c25;
+        color: #c4dcff; font: 600 12px system-ui, sans-serif; cursor: pointer;
+      }
+      .cont-view:hover { background: #273b53; }
+      .cont-view:focus-visible { outline: 2px solid #a5cdff; outline-offset: 2px; }
+      .cont-view[hidden], .cont-iconized .cont-view { display: none; }
       /* The container icon in the GRID-mode title bar (pouch vs box) — a proper
          header glyph, sized up from a thumbnail so the type reads at a glance. */
       .container-win .cont-title-icon {
