@@ -751,6 +751,59 @@ function autoOpenCorpses(s) {
   }
 }
 
+// The search field lives outside the body so polling cannot interrupt typing.
+function addContainerSearch(win) {
+  const bar = document.createElement("div");
+  bar.className = "cont-search";
+  bar.hidden = true;
+  const input = document.createElement("input");
+  input.type = "search";
+  input.placeholder = "Name or graphic ID";
+  input.setAttribute("aria-label", "Search this container by name or graphic ID");
+  const count = document.createElement("output");
+  count.setAttribute("aria-label", "Matching items");
+  bar.appendChild(input);
+  bar.appendChild(count);
+  win.el.insertBefore(bar, win.body);
+  const empty = document.createElement("div");
+  empty.className = "cont-empty";
+  empty.textContent = "No matching items";
+  win.search = { bar, input, count, empty };
+  input.addEventListener("input", () => {
+    win.body.scrollTop = 0;
+    filterContainer(win);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    input.value = "";
+    filterContainer(win);
+    input.blur();
+  });
+}
+
+function filterContainer(win) {
+  const { bar, input, count, empty } = win.search;
+  if (bar.hidden) return;
+  const query = input.value.trim().toLowerCase();
+  const graphic = /^(?:0x[0-9a-f]+|[0-9]+)$/.test(query) ? Number(query) : null;
+  const cells = win.body.querySelectorAll(".cont-item");
+  let matches = 0;
+  for (const cell of cells) {
+    const g = Number(cell.dataset.g);
+    // Reuse the nameplate cache and its per-graphic in-flight guard. No OPL
+    // requests to the shard, and no asset lookups until someone searches.
+    const hit = graphic !== null ? g === graphic
+      : !query || itemPlateName(cell.dataset).toLowerCase().includes(query);
+    cell.hidden = !hit;
+    if (hit) matches++;
+  }
+  count.textContent = matches + "/" + cells.length;
+  if (cells.length && !matches) win.body.appendChild(empty);
+  else empty.remove();
+}
+
 function openContainer(serial) {
   serial = serial >>> 0;
   const existing = dialogWindow("containers", serial);
@@ -791,6 +844,7 @@ function openContainer(serial) {
   view.className = "cont-view";
   el.appendChild(view);
   const win = { el, body, label, view, gridView: false, _sig: null };
+  addContainerSearch(win);
   view.addEventListener("click", () => {
     win.gridView = !win.gridView;
     refreshContainer(serial);
@@ -837,12 +891,16 @@ function containerSignature(scene, serial) {
   const gid = g === undefined ? "?" : g | 0;
   const info = (scene && scene.contInfo && scene.contInfo[String(serial)]) || {};
   const head = `${gid}:${info.g | 0}:${info.name || ""}:${settings.gridContainers ? 1 : 0}:${settings.gridLoot ? 1 : 0}:${settings.containerScale | 0}`;
+  // A name can arrive after the user starts searching, with no item movement.
+  const search = dialogWindow("containers", serial)?.search;
+  const searching = search && !search.bar.hidden && search.input.value.trim();
   return head + "|" + ((scene && scene.contItems) || [])
     .filter((it) => (it.cont >>> 0) === serial)
     // `hue` belongs here for the same reason the amount does: a dye changes the
     // icon's art request without touching serial/graphic/amount, and a signature
     // that missed it would leave the grid showing the item's old colour.
-    .map((it) => `${it.serial >>> 0}:${it.g}:${it.amount | 0}:${it.hue | 0}:${it.x | 0}:${it.y | 0}`).join(",");
+    .map((it) => `${it.serial >>> 0}:${it.g}:${it.amount | 0}:${it.hue | 0}:${it.x | 0}:${it.y | 0}`
+      + (searching ? ":" + (scene.opl?.[it.serial]?.[0] || staticNameCache.get(it.g) || "") : "")).join(",");
 }
 function refreshContainer(serial) {
   serial = serial >>> 0;
@@ -924,6 +982,8 @@ function refreshContainer(serial) {
   // customized view); authentic is the traditional gump otherwise.
   const canShowArt = gump > 0 && !loot && !settings.gridContainers;
   const authentic = canShowArt && !win.gridView;
+  // Never hide part of a corpse under the Loot all button.
+  win.search.bar.hidden = authentic || loot || (!gumpKnown && !settings.gridContainers);
   win.view.hidden = !canShowArt;
   win.view.textContent = authentic ? "Grid" : "Original";
   win.view.title = authentic ? "Show items in a grid" : "Restore original layout";
@@ -1026,6 +1086,7 @@ function refreshContainer(serial) {
     win.el.style.width = ""; body.style.width = ""; body.style.zoom = "";
   }
   if (!items.length) {
+    filterContainer(win);
     if (!authentic) body.innerHTML = '<div class="cont-empty">(empty)</div>';
     return;
   }
@@ -1080,6 +1141,7 @@ function refreshContainer(serial) {
     });
     body.appendChild(cell);
   }
+  filterContainer(win);
 }
 registerDialog({
   id: "containers",

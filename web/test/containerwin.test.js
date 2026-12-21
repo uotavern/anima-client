@@ -481,3 +481,72 @@ test("pending, forced grid and loot views have no bag layout switch", () => {
     ok(winOf(ctx).el.querySelector(".cont-view").hidden);
   }
 });
+
+function searchBag(ctx, query) {
+  const input = winOf(ctx).el.querySelector(".cont-search input");
+  input.value = query;
+  input.dispatchEvent(ctx.event("input"));
+  return input;
+}
+
+test("bag search filters by name or graphic without changing items or other views", () => {
+  const ctx = world(contCtx(), { gump: 60, items: [
+    { serial: 1, g: 0xF51 }, { serial: 2, g: 1234 }, { serial: 3, g: 4444 },
+  ] });
+  ctx.run(`scene.opl = {1:["Silver Dagger"], 2:["치유 물약"]}; openContainer(${BAG})`);
+  const win = winOf(ctx), bar = win.el.querySelector(".cont-search");
+  ok(bar.hidden);
+  win.view.click();
+  ok(!bar.hidden);
+  const visible = () => Array.from(cells(ctx)).filter(c => !c.hidden).map(c => Number(c.dataset.serial));
+  const input = searchBag(ctx, "  DAGGer ");
+  deepEq(visible(), [1]);
+  eq(bar.querySelector("output").textContent, "1/3");
+  searchBag(ctx, "물약");
+  deepEq(visible(), [2]);
+  searchBag(ctx, "0x0f51");
+  deepEq(visible(), [1]);
+  searchBag(ctx, "0xf51");
+  deepEq(visible(), [1]);
+  searchBag(ctx, "4444");
+  deepEq(visible(), [3]);
+  searchBag(ctx, "nothing");
+  eq(win.body.querySelector(".cont-empty").textContent, "No matching items");
+  deepEq(visible(), []);
+  ctx.run("refreshOpenContainers()");
+  eq(win.el.querySelector(".cont-search input"), input);
+  deepEq(visible(), []);
+  win.view.click();
+  deepEq(visible(), [1, 2, 3]);
+  win.view.click();
+  input.dispatchEvent(ctx.event("keydown", { key: "Escape" }));
+  eq(input.value, "");
+  deepEq(visible(), [1, 2, 3]);
+  deepEq(ctx.sent, []);
+});
+
+test("search picks up late tile names and server renames without a burst of item requests", async () => {
+  const ctx = world(contCtx(), { gump: 60, items: [{serial: 1, g: 10}, {serial: 2, g: 10}] });
+  const urls = [];
+  ctx.setFetch(url => { urls.push(String(url)); return { name: "Potion" }; });
+  ctx.run(`settings.gridContainers = true; openContainer(${BAG})`);
+  eq(urls.length, 0);
+  searchBag(ctx, "potion");
+  const sync = () => ctx.run('syncDialogFamily(dialogFamily("containers"), scene)');
+  sync();
+  await ctx.flush();
+  sync();
+  deepEq(urls, ["tilename/10"]);
+  ok(cells(ctx).every(c => !c.hidden));
+  ctx.run('scene.opl = {1:["Elixir"]}');
+  sync();
+  ok(cells(ctx)[0].hidden);
+  ok(!cells(ctx)[1].hidden);
+});
+
+test("loot all never acts on a filtered grid", () => {
+  const ctx = world(contCtx(), { gump: 9, items: [{ serial: 1, g: 2 }] });
+  ctx.run(`openContainer(${BAG})`);
+  ok(winOf(ctx).el.querySelector(".cont-search").hidden);
+  ok(winOf(ctx).body.querySelector(".loot-all"));
+});

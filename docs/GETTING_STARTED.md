@@ -35,6 +35,16 @@ has focused on ServUO. Shards with custom protocols or assets may need additiona
 compatibility work. Confirm that your shard permits this client; use automation
 only where the shard permits it.
 
+## Find an item in a bag
+
+Choose **Grid** under an open bag to separate overlapping items. Type part of a
+name or an exact graphic ID (decimal or hexadecimal, such as `0x0F51`) in the
+search field. The count shows matching stacks out of the total in this bag.
+Names can take a moment to load. Press **Esc** in the field to clear it and
+return to game controls. **Original** restores the server layout without moving
+any items. Closing the bag resets the search. Search is unavailable in the
+one-click loot view.
+
 ## If something goes wrong
 
 | Symptom | Check |
