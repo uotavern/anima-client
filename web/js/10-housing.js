@@ -801,6 +801,53 @@ function containerRows(items, search) {
   return rows;
 }
 
+// Bound the list even when the player opens many different containers.
+// Only explicit changes update recency; opening or polling a bag never writes.
+const BAG_PREF_KEY = "anima.bagViews";
+const BAG_PREF_LIMIT = 128;
+preferenceStorage.json(BAG_PREF_KEY, v => prefArray(v, row =>
+  prefObject(row) && prefInteger(row.world, 0, 0xffffffff)
+  && prefInteger(row.player, 1, 0xffffffff) && prefInteger(row.bag, 1, 0xffffffff)
+  && typeof row.grid === "boolean" && typeof row.names === "boolean"
+  && ["server", "type", "name", "amount"].includes(row.order), BAG_PREF_LIMIT));
+
+function bagWorldId() {
+  // Keep literal launcher addresses out of preference exports. This is a
+  // non-security routing key; account and password fields are never read.
+  const host = launcherValue("lg-host").toLowerCase().replace(/^\[|\]$/g, "");
+  const endpoint = JSON.stringify([host, Number(launcherValue("lg-port")), Number(launcherValue("lg-shard"))]);
+  let id = 2166136261;
+  for (const c of endpoint) id = Math.imul(id ^ c.charCodeAt(0), 16777619);
+  return id >>> 0;
+}
+
+function sameBag(a, b) {
+  return a.world === b.world && a.player === b.player && a.bag === b.bag;
+}
+
+function restoreBagView(win, serial, gump) {
+  const player = scene?.player?.serial >>> 0;
+  if (REPLAY_MODE || !player || !serial || gump === CORPSE_GUMP || win.bagKey) return;
+  win.bagKey = { world: bagWorldId(), player, bag: serial };
+  const rows = JSON.parse(preferenceStorage.getItem(BAG_PREF_KEY) || "[]");
+  const saved = rows.find(row => sameBag(row, win.bagKey));
+  if (!saved) return;
+  win.gridView = saved.grid;
+  win.search.names.checked = saved.names;
+  win.search.order.value = saved.order;
+}
+
+function saveBagView(win) {
+  if (!win.bagKey || isCorpseContainer(win.bagKey.bag)) return;
+  const rows = JSON.parse(preferenceStorage.getItem(BAG_PREF_KEY) || "[]")
+    .filter(row => !sameBag(row, win.bagKey));
+  const names = win.search.names.checked, order = win.search.order.value;
+  if (win.gridView || names || order !== "server") {
+    rows.push({ ...win.bagKey, grid: win.gridView, names, order });
+  }
+  preferenceStorage.setItem(BAG_PREF_KEY, JSON.stringify(rows.slice(-BAG_PREF_LIMIT)));
+}
+
 // The search field lives outside the body so polling cannot interrupt typing.
 function addContainerSearch(win, serial) {
   const bar = document.createElement("div");
@@ -826,6 +873,7 @@ function addContainerSearch(win, serial) {
     + '<option value="name">By name</option><option value="amount">Largest first</option></select>';
   const names = tools.querySelector(".cont-names");
   const order = tools.querySelector(".cont-order");
+  order.value = "server";
   bar.appendChild(tools);
   const total = document.createElement("span");
   total.className = "cont-total";
@@ -834,6 +882,7 @@ function addContainerSearch(win, serial) {
   win.search = { bar, input, count, empty, names, order, total };
   for (const control of [names, order]) {
     control.addEventListener("change", () => {
+      saveBagView(win);
       win.body.scrollTop = 0;
       refreshContainer(serial);
     });
@@ -925,7 +974,9 @@ function openContainer(serial) {
   const win = { el, body, label, view, gridView: false, _sig: null };
   addContainerSearch(win, serial);
   view.addEventListener("click", () => {
-    win.gridView = !win.gridView;
+    win.gridView = !win.gridView && !win.artFailed;
+    win.artFailed = false;
+    saveBagView(win);
     refreshContainer(serial);
   });
   dialogWindows("containers").set(serial, win);
@@ -1061,7 +1112,8 @@ function refreshContainer(serial) {
   // `gridContainers` forces the titled grid for EVERY container (the owner's
   // customized view); authentic is the traditional gump otherwise.
   const canShowArt = gump > 0 && !loot && !settings.gridContainers;
-  const authentic = canShowArt && !win.gridView;
+  if (gumpKnown) restoreBagView(win, serial, gump);
+  const authentic = canShowArt && !win.gridView && !win.artFailed;
   // Never hide part of a corpse under the Loot all button.
   win.search.bar.hidden = authentic || loot || (!gumpKnown && !settings.gridContainers);
   win.view.hidden = !canShowArt;
@@ -1146,7 +1198,7 @@ function refreshContainer(serial) {
     // Rebuild cells too: switching CSS classes leaves absolute coordinates behind.
     bg.onerror = () => {
       if (bg.parentNode !== body) return;
-      win.gridView = true;
+      win.artFailed = true;
       refreshContainer(serial);
     };
     body.appendChild(bg);

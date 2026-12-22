@@ -52,7 +52,15 @@ stack size. When a visible stack contains multiple items, the total under
 the controls counts individual items in the current results. Types depend on item
 graphics and the container flag, so custom items may appear under **Other**
 or share a category with a standard item. **Server order** clears sorting.
-These choices apply only to the open bag and never rearrange items on the server.
+These choices never rearrange items on the server.
+
+The client remembers **Grid** or **Original**, **Names**, and the sort order
+for the last 128 bags you customized, keyed by launcher endpoint, character
+and bag. Search text clears on close. One-click loot, corpse windows, replays
+and automatic grid fallback after an image error do not save a layout.
+The global **Grid container view** option takes precedence while enabled.
+To reset one bag, turn off **Names**, choose **Server order**, then select
+**Original** if available.
 
 ## If something goes wrong
 

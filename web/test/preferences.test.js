@@ -133,3 +133,17 @@ test("an unreadable previous copy cannot leave another backup armed for restore"
   ok(ctx.document.getElementById("pref-preview").hidden);
   ok(ctx.document.getElementById("pref-apply").disabled);
 });
+
+test("bag view backups accept supported controls and reject invalid settings", () => {
+  const ctx = context();
+  const row = {world: 1, player: 2, bag: 3, grid: true, names: false, order: "amount"};
+  const parse = rows => {
+    ctx.set("text", backup({"anima.bagViews":JSON.stringify(rows)}));
+    return ctx.run("preferenceStorage.parseBackup(text)");
+  };
+  eq(parse([row])["anima.bagViews"], JSON.stringify([row]));
+  for (const bad of [{bag: 0}, {player: -1}, {grid: "yes"}, {order: "bad"}, {names: 1}]) {
+    throws(() => parse([{...row, ...bad}]), /invalid/);
+  }
+  throws(() => parse(Array(129).fill(row)), /invalid/);
+});

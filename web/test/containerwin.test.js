@@ -3,15 +3,15 @@
 //
 // The authentic mode draws ServUO's own gump art and puts each item at the (x, y)
 // the server stored for it; the grid mode is a titled list with click-to-loot.
-// Which one you get is decided by four inputs at once — the 0x24 gump id, whether
-// this container is a corpse, and two Options toggles — plus a fifth state that
+// The 0x24 gump id, corpse status, two Options toggles and the saved bag view
+// decide which one you get. A pending open has its own state that
 // is neither: "0x24 has not named this container YET", which must look like
 // nothing at all rather than flashing a grid and swapping a poll later.
 const { newContext } = require("./harness.js");
 const { test, ok, eq, ne, deepEq } = require("./run.js");
 
-function contCtx() {
-  const ctx = newContext();
+function contCtx(options) {
+  const ctx = newContext(options);
   ctx.mountPage();
   ctx.loadAll();
   const sent = [];
@@ -453,7 +453,10 @@ test("spread overlapping items in one bag and restore the latest server position
   deepEq(ctx.sent, [], "switching views never moves an item on the server");
   view.click();
   ctx.run(`closeContainer(${BAG}); openContainer(${BAG})`);
-  ok(winOf(ctx).body.classList.contains("cont-art"));
+  ok(winOf(ctx).body.classList.contains("cont-grid"), "explicit grid choice survives reopen");
+  winOf(ctx).view.click();
+  ctx.run(`closeContainer(${BAG}); openContainer(${BAG})`);
+  ok(winOf(ctx).body.classList.contains("cont-art"), "Original clears the override");
 });
 
 test("missing bag art rebuilds flowing cells and stale image callbacks cannot resize the grid", () => {
@@ -644,4 +647,97 @@ test("largest stacks first, with filtered totals and no corpse body ID counted a
   setBagOption(ctx, ".cont-order", "server");
   deepEq(ids(), [1, 2, 3, 4]);
   deepEq(ctx.sent, []);
+});
+
+test("bag preferences survive a renderer restart without saving search or login details", () => {
+  const ctx = world(contCtx(), { gump: 60 });
+  ctx.document.getElementById("lg-host").value = "private.example";
+  ctx.run(`openContainer(${BAG})`);
+  winOf(ctx).view.click();
+  setBagOption(ctx, ".cont-names", true);
+  setBagOption(ctx, ".cont-order", "amount");
+  searchBag(ctx, "private search");
+  const saved = ctx.localStorage.getItem("anima.preferences.v1");
+  ok(saved && !saved.includes("private"), "persist display options only");
+  const next = world(contCtx(), { gump: 60 });
+  next.localStorage.setItem("anima.preferences.v1", saved);
+  next.document.getElementById("lg-host").value = "PRIVATE.example";
+  next.run(`openContainer(${BAG})`);
+  const win = winOf(next);
+  ok(win.body.classList.contains("cont-grid"));
+  eq(win.search.names.checked, true);
+  eq(win.search.order.value, "amount");
+  eq(win.search.input.value, "");
+  next.run(`scene.contGumps[42]=60; openContainer(42)`);
+  ok(winOf(next, 42).body.classList.contains("cont-art"));
+  next.run(`closeContainer(${BAG}); scene.player.serial++; openContainer(${BAG})`);
+  ok(winOf(next).body.classList.contains("cont-art"));
+  next.document.getElementById("lg-shard").value = "1";
+  next.run(`closeContainer(${BAG}); scene.player.serial--; openContainer(${BAG})`);
+  ok(winOf(next).body.classList.contains("cont-art"));
+  deepEq(next.sent, []);
+});
+
+test("forced grid and missing art do not turn into saved grid overrides", () => {
+  const ctx = world(contCtx(), { gump: 60 });
+  ctx.run(`settings.gridContainers=true; openContainer(${BAG})`);
+  setBagOption(ctx, ".cont-order", "name");
+  ctx.run(`closeContainer(${BAG}); settings.gridContainers=false; openContainer(${BAG})`);
+  ok(winOf(ctx).body.classList.contains("cont-art"));
+  winOf(ctx).body.querySelector(".cont-bg").onerror();
+  eq(winOf(ctx).search.order.value, "name");
+  setBagOption(ctx, ".cont-names", true);
+  ctx.run(`closeContainer(${BAG}); openContainer(${BAG})`);
+  ok(winOf(ctx).body.classList.contains("cont-art"));
+  winOf(ctx).view.click();
+  eq(winOf(ctx).search.names.checked, true);
+});
+
+test("corpse views stay temporary", () => {
+  const ctx = world(contCtx(), { gump: 9 });
+  ctx.run(`settings.gridLoot=false; openContainer(${BAG})`);
+  winOf(ctx).view.click();
+  ctx.run(`closeContainer(${BAG}); openContainer(${BAG})`);
+  ok(winOf(ctx).body.classList.contains("cont-art"));
+});
+
+test("replays do not persist changes to bag views", () => {
+  const ctx = world(contCtx({search: "?replay=test"}), {gump: 60});
+  ctx.run(`openContainer(${BAG})`);
+  winOf(ctx).view.click();
+  setBagOption(ctx, ".cont-order", "type");
+  eq(ctx.run("preferenceStorage.getItem(BAG_PREF_KEY)"), null);
+});
+
+test("bag view changes survive unavailable storage and retry through the preference store", () => {
+  const ctx = world(contCtx(), {gump: 60});
+  const store = ctx.localStorage.setItem;
+  ctx.localStorage.setItem = () => { throw new Error("full"); };
+  ctx.run(`openContainer(${BAG})`);
+  winOf(ctx).view.click();
+  ctx.run(`closeContainer(${BAG}); openContainer(${BAG})`);
+  ok(winOf(ctx).body.classList.contains("cont-grid"));
+  eq(ctx.run("preferenceStorage.status().pending"), 1);
+  ctx.localStorage.setItem = store;
+  ok(ctx.run("preferenceStorage.flush()"));
+  eq(ctx.run("preferenceStorage.status().pending"), 0);
+});
+
+test("only recent, explicitly changed views are retained and defaults remove a saved row", () => {
+  const ctx = world(contCtx(), {gump: 60});
+  ctx.run(`openContainer(${BAG})`);
+  eq(ctx.run("preferenceStorage.getItem(BAG_PREF_KEY)"), null);
+  ctx.run(`for (let i = 1; i <= BAG_PREF_LIMIT + 1; i++) {
+    scene.contGumps[i] = 60;
+    openContainer(i);
+    dialogWindow("containers", i).view.click();
+    closeContainer(i);
+  }`);
+  const saved = () => JSON.parse(ctx.run("preferenceStorage.getItem(BAG_PREF_KEY)"));
+  eq(saved().length, 128);
+  eq(saved()[0].bag, 2);
+  ctx.run("openContainer(2)");
+  winOf(ctx, 2).view.click();
+  eq(saved().length, 127);
+  eq(saved()[0].bag, 3);
 });
