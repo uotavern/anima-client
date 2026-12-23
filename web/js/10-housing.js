@@ -1246,8 +1246,10 @@ function refreshContainer(serial) {
       // value would place a negative x off at 65000-odd instead.
       const sx = (it.x << 16) >> 16, sy = (it.y << 16) >> 16;
       cell.style.position = "absolute";
-      cell.style.left = sx + "px";
-      cell.style.top = sy + "px";
+      // The server accepts positions outside the art. Keep a grabbable corner of
+      // such an item inside the bag instead of clipping it away entirely.
+      cell.style.left = `min(${sx}px, 100% - 20px)`;
+      cell.style.top = `min(${sy}px, 100% - 20px)`;
     }
     const img = document.createElement("img");
     img.className = "cont-icon"; img.src = `art/static/${stackGraphic(it.g, it.amount | 0)}.png${hueQuery(it.hue)}`;

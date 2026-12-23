@@ -67,7 +67,7 @@ test("a named gump draws the real bag art and places items at the server's own c
   eq(win.body.classList.contains("cont-art"), true, "the body IS the gump art");
   eq(win.body.querySelector(".cont-bg").src, "gump/60.png", "…fetched by 0x24's gump id");
   eq(cells(ctx).length, 1, "one item");
-  deepEq([cells(ctx)[0].style.left, cells(ctx)[0].style.top], ["40px", "70px"],
+  deepEq([cells(ctx)[0].style.left, cells(ctx)[0].style.top], ["min(40px, 100% - 20px)", "min(70px, 100% - 20px)"],
          "at the (x, y) 0x3C carried, raw — the gump's own pixel space");
   eq(cells(ctx)[0].style.position, "absolute", "absolutely placed, not flowed");
 });
@@ -79,7 +79,7 @@ test("an item's x is SIGNED — ClassicUO's `(short)item.X`", () => {
     items: [{ serial: 0x201, g: 0x0F3F, amount: 1, x: 0xFFFB, y: 0xFFF8, hue: 0 }],
   });
   ctx.run(`openContainer(${BAG})`);
-  deepEq([cells(ctx)[0].style.left, cells(ctx)[0].style.top], ["-5px", "-8px"], "-5, -8");
+  deepEq([cells(ctx)[0].style.left, cells(ctx)[0].style.top], ["min(-5px, 100% - 20px)", "min(-8px, 100% - 20px)"], "-5, -8");
 });
 
 test("the grid toggle overrides the art for EVERY container, and titles it", () => {
@@ -449,7 +449,7 @@ test("spread overlapping items in one bag and restore the latest server position
   ctx.run("scene.contItems[1].x = 75; refreshOpenContainers()");
   ok(win.body.classList.contains("cont-grid"));
   view.click();
-  eq(cells(ctx)[1].style.left, "75px");
+  eq(cells(ctx)[1].style.left, "min(75px, 100% - 20px)");
   deepEq(ctx.sent, [], "switching views never moves an item on the server");
   view.click();
   ctx.run(`closeContainer(${BAG}); openContainer(${BAG})`);
@@ -579,7 +579,7 @@ test("grouping a grid hides empty headings and preserves the server order and co
   searchBag(ctx, "");
   win.view.click();
   deepEq(ids(), [1, 2, 3, 4, 5]);
-  eq(cells(ctx)[0].style.left, "30px");
+  eq(cells(ctx)[0].style.left, "min(30px, 100% - 20px)");
   deepEq(headings(), []);
   win.view.click();
   setBagOption(ctx, ".cont-order", "server");

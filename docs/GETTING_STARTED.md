@@ -54,6 +54,10 @@ graphics and the container flag, so custom items may appear under **Other**
 or share a category with a standard item. **Server order** clears sorting.
 These choices never rearrange items on the server.
 
+Drag an item onto a nested bag to put it inside, or onto a matching stack to
+merge them; this works in both views. Dropping an item elsewhere in the same
+grid leaves it where it was. To choose an exact position, use **Original**.
+
 The client remembers **Grid** or **Original**, **Names**, and the sort order
 for the last 128 bags you customized, keyed by launcher endpoint, character
 and bag. Search text clears on close. One-click loot, corpse windows, replays

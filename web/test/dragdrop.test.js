@@ -367,6 +367,97 @@ test("a container drop puts the item exactly where its ghost was drawn", () => {
   eq(+stored[3] + 120, 200 - (art.h >> 1), "…and the stored y is its top edge");
 });
 
+// Gump 0x47 has no open sound (the harness has no audio).
+// An open bag 0x500 holding `contItems`, with the first cell's box on screen.
+function openBag(ctx, { grid, over, gump = 0x47 }) {
+  ctx.run(`scene.contGumps = { ${0x500}: ${gump} }; openContainer(0x500)`);
+  const w = `dialogWindow("containers", 0x500)`;
+  if (grid) ctx.run(`${w}.view.click()`);
+  ctx.run(`${w}.el`).rect = { left: 200, top: 100, width: 260, height: 420 };
+  ctx.run(`${w}.body`).rect = { left: 200, top: 120, width: 252, height: 396 };
+  if (over) {
+    const cell = ctx.run(`${w}.body`).querySelector(`[data-serial="${over}"]`);
+    cell.rect = { left: 210, top: 130, width: 44, height: 44 };
+  }
+}
+function heldFromBag(ctx, it, amount, x, y) {
+  ctx.run(`liftToCursor(${it.serial}, ${it.g}, ${amount}, 0, 0, ${it.hue | 0})`);
+  ctx.sent.length = 0;
+  ctx.run("liftDrag = true;");
+  pointer(ctx, "pointerup", { clientX: x, clientY: y });
+  return ctx.sent;
+}
+const inBag = (serial, g, more) => Object.assign({ serial, cont: 0x500, g, amount: 1, x: 118, y: 81 }, more);
+
+test("a grid drop never stores the grid's screen position on the server", () => {
+  const dagger = inBag(0x201, 0x0F52), gold = inBag(0x202, 0x0EEF, { amount: 100, st: 1 });
+  for (const [it, amount, want, why] of [
+    [dagger, 1, "118:81", "a whole item keeps its own spot"],
+    [gold, 40, "106:81", "a split pile lands beside the rest instead of merging back"],
+    [{ serial: 0x300, g: 0x0F52 }, 1, "65535:65535", "from elsewhere, the server picks a spot"],
+  ]) {
+    const ctx = world(dndCtx(), { equip: BACKPACK, contItems: [dagger, gold] });
+    openBag(ctx, { grid: true });
+    deepEq(heldFromBag(ctx, it, amount, 400, 500), [`drop:${it.serial}:${want}:0:1280`], why);
+  }
+});
+
+test("a drop on a nested bag, spellbook or matching stack goes to that item", () => {
+  const reg = inBag(0x201, 0x0F7A, { amount: 5, st: 1 });
+  for (const [target, takes, why] of [
+    [inBag(0x210, 0x0E76, { c: 1 }), true, "a nested bag"],
+    [inBag(0x210, 0x0EFA), true, "a spellbook"],
+    [inBag(0x210, 0x0F7A, { amount: 9, st: 1 }), true, "the same reagent"],
+    [inBag(0x210, 0x0F7B, { amount: 9, st: 1 }), false, "a different reagent"],
+    [inBag(0x210, 0x0F7A, { amount: 9, st: 1, hue: 33 }), false, "the same art in another colour"],
+    [inBag(0x210, 0x0F52), false, "an ordinary item"],
+  ]) for (const grid of [false, true]) {
+    const ctx = world(dndCtx(), { equip: BACKPACK, contItems: [target, reg] });
+    openBag(ctx, { grid, over: 0x210 });
+    const sent = heldFromBag(ctx, reg, 5, 230, 150);
+    eq(sent.length, 1);
+    eq(sent[0].endsWith(`:${takes ? 0x210 : 0x500}`), true, `${why}, grid=${grid}: ${sent[0]}`);
+    if (takes) ok(sent[0].includes(":65535:65535:"), "the receiver places it");
+  }
+});
+
+test("coin piles of different sizes merge although their art differs", () => {
+  const few = inBag(0x201, 0x0EEE, { amount: 3, st: 1 }), many = inBag(0x202, 0x0EEF, { amount: 900, st: 1 });
+  const ctx = world(dndCtx(), { equip: BACKPACK, contItems: [many, few] });
+  openBag(ctx, { grid: true, over: 0x202 });
+  deepEq(heldFromBag(ctx, few, 3, 230, 150), ["drop:513:65535:65535:0:514"]);
+});
+
+test("a grid cell answers across its whole box; bag art still answers by painted pixel", () => {
+  for (const grid of [true, false]) {
+    const ctx = world(dndCtx(), { equip: BACKPACK, contItems: [inBag(0x201, 0x0F52)] });
+    openBag(ctx, { grid, over: 0x201 });
+    const cell = ctx.run(`dialogWindow("containers", 0x500).body`).querySelector(".cont-item");
+    cell.querySelector("img").rect = { left: 210, top: 130, width: 44, height: 44 };
+    ctx.set("__cell", cell);
+    ctx.run("alphaMaskFor = () => ({ w: 1, h: 1, a: [0] })");   // transparent here
+    eq(ctx.run("contItemAt(232, 152, __cell) === __cell"), grid, `grid=${grid}`);
+  }
+});
+
+test("the lifted item's own leftover cell is not a drop receiver", () => {
+  const pile = inBag(0x201, 0x0F7A, { amount: 5, st: 1 });
+  const ctx = world(dndCtx(), { equip: BACKPACK, contItems: [pile] });
+  openBag(ctx, { grid: true, over: 0x201 });
+  deepEq(heldFromBag(ctx, pile, 5, 230, 150), ["drop:513:118:81:0:1280"]);
+});
+
+test("a drop into a scaled bag is stored in art pixels, under the ghost", () => {
+  const ctx = world(dndCtx(), { equip: BACKPACK, contItems: [inBag(0x201, 0x0F52)] });
+  openBag(ctx, {});
+  const body = ctx.run(`dialogWindow("containers", 0x500).body`);
+  body.rect = { left: 200, top: 120, width: 345, height: 306 };   // 230x204 at 150%
+  for (const [k, v] of [["offsetWidth", 230], ["offsetHeight", 204], ["clientWidth", 230], ["clientHeight", 204]]) {
+    Object.defineProperty(body, k, { value: v });
+  }
+  deepEq(heldFromBag(ctx, inBag(0x201, 0x0F52), 1, 200 + 135, 120 + 180), ["drop:513:68:98:0:1280"]);
+});
+
 test("an unloaded ghost falls back to the cell size rather than centring on zero", () => {
   const ctx = world(dndCtx(), { items: [{ serial: 0x201, g: 0x0F3F, amount: 1, x: 5, y: 5 }] });
   ctx.run("openContainer(0x777)");
