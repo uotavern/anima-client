@@ -55,17 +55,17 @@ pub(super) fn read_gump_text_lines(r: &mut PacketReader, count: usize) -> Vec<St
     lines
 }
 
-/// Read a NUL-terminated ASCII string from the reader (consuming the NUL). Stops at
+/// Read a NUL-terminated UTF-8 string from the reader (consuming the NUL). Stops at
 /// end-of-buffer if no NUL is found.
-pub(super) fn read_nul_ascii(r: &mut PacketReader) -> String {
-    let mut s = String::new();
+pub(super) fn read_nul_utf8(r: &mut PacketReader) -> String {
+    let mut bytes = Vec::new();
     while let Ok(b) = r.u8() {
         if b == 0 {
             break;
         }
-        s.push(b as char);
+        bytes.push(b);
     }
-    s
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 pub(super) fn take_utf16be_nul(bytes: &[u8], offset: &mut usize) -> PResult<String> {

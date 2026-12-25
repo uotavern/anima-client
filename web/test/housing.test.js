@@ -55,7 +55,8 @@ test('failed command retains design and reports recovery without automatic retry
  const c=setup();c.setFetch(()=>({ok:false,status:409}));await c.run('hdesignSend("backup","Backup")');ok(win(c));eq(c.run('hdesignBusy'),false);includes(win(c).status.textContent,'Resync before trying');
 });
 test('commit and clear cancellation never send commands',()=>{
- const c=setup();c.answer.confirm=false;win(c).el.querySelector('[data-cmd="commit"]').click();win(c).el.querySelector('[data-cmd="clear"]').click();eq(c.sent.length,0);
+ const c=setup();c.answer.confirm=false;win(c).el.querySelector('[data-cmd="clear"]').click();eq(c.sent.length,0);
+ win(c).el.querySelector('[data-cmd="commit"]').click();eq(c.sent.length,1,"the server asks about a commit itself");
 });
 test('catalog failure shows retry and recovers without closing editor',async()=>{
  const c=setup();c.run('hdesignCatalog=null;hdesignCatalogPromise=null');c.setFetch(()=>({ok:false,status:503}));await c.run('loadHouseCatalog()');eq(win(c).retry.hidden,false);includes(win(c).status.textContent,'could not load');

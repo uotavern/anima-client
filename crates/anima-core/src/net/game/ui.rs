@@ -700,6 +700,7 @@ pub(super) fn open_book(world: &mut World, frame: &[u8]) -> PResult<()> {
     let page_count = r.u16()?;
     let title = r.fixed_ascii(60)?;
     let author = r.fixed_ascii(30)?;
+    world.book_open_seq += 1;
     world.book = Some(crate::world::Book {
         serial,
         title,
@@ -732,6 +733,7 @@ pub(super) fn open_book_new(world: &mut World, frame: &[u8]) -> PResult<()> {
     let author = String::from_utf8_lossy(r.bytes(author_len)?)
         .trim_end_matches('\0')
         .to_string();
+    world.book_open_seq += 1;
     world.book = Some(crate::world::Book {
         serial,
         title,
@@ -745,7 +747,7 @@ pub(super) fn open_book_new(world: &mut World, frame: &[u8]) -> PResult<()> {
 
 /// 0x66 BookData — incoming page content for the open book (variable).
 /// `[id][len:u16][serial:u32][pageCount:u16]` then per page `[pageNum:u16]
-/// [lineCount:u16]` then `lineCount` NUL-terminated ASCII lines. Fills the matching
+/// [lineCount:u16]` then `lineCount` NUL-terminated UTF-8 lines. Fills the matching
 /// pages of `world.book` (indexed `pageNum - 1`); a page out of range is skipped.
 pub(super) fn book_data(world: &mut World, frame: &[u8]) -> PResult<()> {
     if frame.len() < 3 {
@@ -766,7 +768,7 @@ pub(super) fn book_data(world: &mut World, frame: &[u8]) -> PResult<()> {
         let line_count = r.u16()?;
         let mut lines = Vec::with_capacity(line_count as usize);
         for _ in 0..line_count {
-            lines.push(read_nul_ascii(&mut r));
+            lines.push(read_nul_utf8(&mut r));
         }
         if let Some(idx) = (page_num as usize).checked_sub(1) {
             if idx < book.pages.len() {

@@ -36,6 +36,7 @@ pub(super) fn bulletin_board_data(world: &mut World, frame: &[u8]) -> PResult<()
         0 => {
             let serial = r.u32()?;
             let name = utf8_string(r.bytes(22)?);
+            world.bulletin_open_seq += 1;
             world.bulletin_board = Some(BulletinBoard {
                 serial,
                 name,

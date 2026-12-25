@@ -1590,6 +1590,9 @@ pub struct World {
     /// The currently open bulletin board window (0x71 sub `0`/`1`). `None`
     /// until a board is opened; replaced wholesale by each fresh sub `0`.
     pub bulletin_board: Option<BulletinBoard>,
+    /// Counts board openings (0x71 sub `0`). The board stays in the world after its
+    /// window is closed, so this is what tells opening the same one again apart.
+    pub bulletin_open_seq: u64,
     /// The most recently fetched full bulletin message body (0x71 sub `2`).
     pub bulletin_message: Option<BulletinMessage>,
     /// Server chat system state (0xB2 ChatMessage): enable status, current
@@ -1600,6 +1603,8 @@ pub struct World {
     pub chat_messages: Vec<ChatLine>,
     /// Monotonic counter assigning each chat line a unique `seq`.
     pub chat_seq: u64,
+    /// Counts book openings (0x93/0xD4), like [`World::bulletin_open_seq`].
+    pub book_open_seq: u64,
 }
 
 /// Notoriety values treated as hostile for auto-attack selection:
@@ -2720,6 +2725,11 @@ impl World {
         self.map_gumps.remove(&serial);
         self.house_designs.remove(&serial);
         self.pending_house_design_requests.retain(|s| *s != serial);
+        // A bulletin message is an item too, and its removal is all that is sent
+        // when one is taken down.
+        if let Some(board) = &mut self.bulletin_board {
+            board.summaries.retain(|m| m.serial != serial);
+        }
         // A context menu open for a just-removed entity (it died, despawned, or
         // walked out of view — all arrive as 0x1D) is stale: drop it so the renderer,
         // which keys the popup by serial, stops showing / re-opening it.

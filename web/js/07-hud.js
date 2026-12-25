@@ -1498,7 +1498,7 @@ function renderInspector() {
   named.sort((a, b) => a[0].localeCompare(b[0]));
   const row = ([k, v]) => `<div class="insp-row"><span class="insp-k">${k}</span>`
     + `<span class="insp-v" title="click to copy">${String(v).replace(/[<&]/g, (c) => c === "<" ? "&lt;" : "&amp;")}</span></div>`;
-  host.innerHTML = `<div class="insp-hdr">${d.kind} · ${d.title}</div>`
+  host.innerHTML = `<div class="insp-hdr">${d.kind} · ${esc(d.title)}</div>`
     + named.map(row).join("") + statics.map(row).join("")
     + `<div class="insp-raw-hdr">scene record</div>`
     + `<pre class="insp-raw">${JSON.stringify(d.raw, null, 1).replace(/[<&]/g, (c) => c === "<" ? "&lt;" : "&amp;")}</pre>`;

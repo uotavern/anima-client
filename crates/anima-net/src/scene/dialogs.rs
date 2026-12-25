@@ -577,6 +577,7 @@ pub(super) fn book_json(world: &World) -> Value {
         None => Value::Null,
         Some(b) => json!({
             "serial": b.serial,
+            "openSeq": world.book_open_seq,
             "title": b.title,
             "author": b.author,
             "writable": b.writable,
