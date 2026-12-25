@@ -84,6 +84,8 @@ function ingestSpeech(s) {
 }
 
 function addOverhead(id, text, type, hue, now) {
+  hue = lineHue(type, text, hue);
+  text = spellLine(type, text);
   // DOM label (crisp), not PIXI text — see the note in drawBars about the canvas
   // being pixel-upscaled. On T2A even single-click names arrive as overhead text.
   const el = document.createElement("div");
@@ -91,7 +93,7 @@ function addOverhead(id, text, type, hue, now) {
   paintUoFont(el, text);
   namesEl().appendChild(el);
   // Linger longer for longer lines (ClassicUO scales with length), then fade.
-  const ttl = Math.min(8000, 3000 + text.length * 70);
+  const ttl = speechLife(text);
   const o = { id, text, type, hue, born: now, ttl, el, _c: null };
   applyOverheadColor(o); // server-hue → type-default; re-applied each frame if late
   overheads.push(o);
@@ -198,7 +200,7 @@ function drawOverheads(now) {
     const o = overheads[i];
     const age = now - o.born;
     if (age >= o.ttl) { if (o.el) o.el.remove(); overheads.splice(i, 1); continue; }
-    const st = anim.get(o.id);
+    const st = o.at || anim.get(o.id);
     if (!st) { if (o.el) o.el.style.display = "none"; continue; } // speaker left view
     o.el.style.display = "block";
     applyOverheadColor(o);   // pick up a server hue that resolved after creation
@@ -207,7 +209,7 @@ function drawOverheads(now) {
     o.el.style.top = ((app.stage.y + (isoY(st.rx, st.ry, st.rz ?? st.z) - OVERHEAD_HEAD) * camZoom) * fy - up) + "px";
     stack.set(o.id, up + (o.el.offsetHeight || 16) + 2);
     const left = o.ttl - age;
-    o.el.style.opacity = left < 700 ? Math.max(0, left / 700) : 1;
+    o.el.style.opacity = settings.speechFade && left < 700 ? Math.max(0, left / 700) : 1;
   }
 }
 
@@ -274,10 +276,11 @@ function ingestDamage(s) {
 }
 
 function addDamageFloater(id, amt, isSelf, now) {
+  const dps = dpsText(id, amt, now);
   if (!settings.damage) return;            // damage numbers disabled in Options
   const el = document.createElement("div");
   el.className = "dmg-label" + (isSelf ? " self" : "");
-  el.textContent = "-" + amt;
+  el.textContent = "-" + amt + dps;
   namesEl().appendChild(el);
   damageFloaters.push({ id, el, born: now, ttl: DAMAGE_TTL });
   while (damageFloaters.length > 40) { const o = damageFloaters.shift(); if (o.el) o.el.remove(); }
@@ -1131,7 +1134,7 @@ function drawAuras() {
       sp.x = isoX(st.rx, st.ry);
       sp.y = isoY(st.rx, st.ry, st.rz ?? st.z);
       const party = settings.partyAura && hbPartyMember(scene, m.serial);
-      sp.tint = party ? AURA_PARTY : notoColor(m.noto);
+      sp.tint = party ? hueTint(settings.huePartyAura) || AURA_PARTY : notoColor(m.noto);
     }
   }
   for (const [id, sp] of auras) {
@@ -1481,14 +1484,14 @@ function hud(s) {
       // Same rule the floating overheads use: the server's hue wins, the
       // per-type default fills in when it sent 0. The journal was the one
       // surface still painting every line the same grey.
-      d.style.color = local ? "" : msgColor(type, line.hue | 0);
+      d.style.color = local ? "" : msgColor(type, lineHue(type, line.text, line.hue | 0));
       if (local) d.classList.add("jrnl-sys");
       const stamp = document.createElement("span");
       stamp.className = "jrnl-time";
       stamp.textContent = journalStamp(line);
       d.appendChild(stamp);
       d.appendChild(document.createTextNode(
-        line.name ? `${line.name}: ${line.text}` : line.text));
+        (line.name ? line.name + ": " : "") + (local ? line.text : spellLine(type, line.text))));
       j.appendChild(d);
     };
     for (const line of jSrc) { if (line.text) put(line, false); }

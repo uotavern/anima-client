@@ -282,7 +282,7 @@ function modsMatch(m, e) {
 }
 // Find a macro matching this keydown (reserved keys never match).
 function macroFor(e) {
-  if (e.metaKey || RESERVED_CODES.has(e.code)) return null;
+  if (e.metaKey || isReservedCode(e.code)) return null;
   for (const m of macros) if (m.enabled !== false && !m.wheel && m.button == null && m.key === e.code && modsMatch(m, e)) return m;
   return null;
 }
@@ -484,7 +484,7 @@ function setupMacroEditor() {
     mcPending = { key: e.code, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey };
     keyInput.value = triggerLabel(mcPending);
     const conflict = macroConflict(mcPending, mcEditing);
-    msg.textContent = RESERVED_CODES.has(e.code) ? codeLabel(e.code) + " is reserved for movement or a window. Try F1–F8 or 1–8."
+    msg.textContent = isReservedCode(e.code) ? codeLabel(e.code) + " is reserved for movement or a window. Try F1–F8 or 1–8."
       : conflict ? "Already bound to " + (conflict.name || macroSummary(conflict)) + ". Edit that binding or choose another key." : "";
   });
   keyInput.addEventListener("mousedown", (e) => {
@@ -521,7 +521,7 @@ function setupMacroEditor() {
   addBtn.addEventListener("click", () => {
     msg.textContent = "";
     if (!mcPending) { msg.textContent = "Click the Key field, then press a key / mouse button / wheel."; return; }
-    if (mcPending.key && RESERVED_CODES.has(mcPending.key)) {
+    if (mcPending.key && isReservedCode(mcPending.key)) {
       msg.textContent = codeLabel(mcPending.key) + " is reserved — pick another key."; return;
     }
     const conflict = macroConflict(mcPending, mcEditing);
@@ -647,6 +647,13 @@ function setupInput() {
         spellChord = null;                       // any non-digit cancels; fall through
       }
     }
+    if (settings.chatKeys && !macroFor(e) && opensChat(e)) { openChat(); return; }   // the key itself lands in the bar
+    // DisableDefaultHotkeys: such a key only runs the user's own macro.
+    if (settings.noHotkeys && !isReservedCode(e.code)) {
+      const own = macroFor(e);
+      if (own) { e.preventDefault(); runMacro(own); }
+      return;
+    }
     if (e.code === "KeyT" || e.code === "Enter") { e.preventDefault(); openChat(); return; }
     if (e.code === "KeyM") { e.preventDefault(); toggleMinimap(); return; }
     if (e.code === "KeyB") { e.preventDefault(); toggleWorldmap(); return; }
@@ -664,10 +671,10 @@ function setupInput() {
     if (e.code === "KeyR") { e.preventDefault(); toggleGuardZones(); return; }        // R = guard-zone lines
     // +/- (and numpad +/-) = camera zoom in/out, same step as the mouse wheel.
     if (e.code === "Equal" || e.code === "NumpadAdd") {
-      e.preventDefault(); camZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, camZoom * 1.1)); markDirty(); return;
+      e.preventDefault(); camZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, camZoom * 1.1)); rememberZoom(); markDirty(); return;
     }
     if (e.code === "Minus" || e.code === "NumpadSubtract") {
-      e.preventDefault(); camZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, camZoom / 1.1)); markDirty(); return;
+      e.preventDefault(); camZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, camZoom / 1.1)); rememberZoom(); markDirty(); return;
     }
     // Esc while holding an item on the cursor → return it (backpack, else ground).
     // Takes priority over closing windows so a held item is never silently lost.
@@ -700,8 +707,7 @@ function setupInput() {
     // focus; send the opposite of the server's authoritative `scene.war`.
     if (e.code === "Tab") {
       e.preventDefault();
-      const war = !!(scene && scene.war);
-      sendInput("war:" + (war ? "0" : "1"));
+      tabDown(e.repeat);
       return;
     }
     // Space = auto-attack the nearest hostile (last target if still valid).
@@ -714,7 +720,7 @@ function setupInput() {
     // User macros: a non-reserved key+modifier combo runs its bound action.
     const mac = macroFor(e);
     if (mac) { e.preventDefault(); runMacro(mac); return; }
-    if (e.code in KEY_DIR) {
+    if (e.code in KEY_DIR && !(settings.noArrows && e.code.startsWith("Arrow"))) {
       const d = KEY_DIR[e.code];
       // No direct send here: the prediction (enqueueSteps/processSteps) drives the
       // server now — it sends one walk per committed step. Just record the held key.
@@ -938,7 +944,10 @@ function setupInput() {
   const bar = document.getElementById("chatbar");
   bar.addEventListener("keydown", (e) => {
     e.stopPropagation();
-    if (e.code === "Enter" || e.code === "NumpadEnter") { e.preventDefault(); submitChat(); }
+    if (e.code === "Enter" || e.code === "NumpadEnter") {
+      e.preventDefault(); submitChat();
+      if (settings.chatStays && e.shiftKey) openChat();
+    }
     else if (e.code === "Escape") { e.preventDefault(); clearChatMode(); closeChat(); }
     // History recall. ClassicUO binds this to Ctrl+Q / Ctrl+W
     // (SystemChatControl.cs:605, :635) — Ctrl+W closes the browser tab and is not
@@ -961,6 +970,7 @@ function setupInput() {
     e.preventDefault();
     const r = wmc.getBoundingClientRect();
     if (e.shiftKey) { wmRemoveMarkerNear(e.clientX - r.left, e.clientY - r.top, wmc.clientWidth, wmc.clientHeight); return; }
+    if (e.button === 0 && mapTarget(e.clientX - r.left, e.clientY - r.top, wmc.clientWidth, wmc.clientHeight)) return;
     wmDrag = { x: e.clientX, y: e.clientY };
   });
   wmc.addEventListener("dblclick", (e) => {
@@ -1015,8 +1025,9 @@ function setupInput() {
   const optDesc = (k) => OPTIONS.find((o) => o.key === k);
   optBody.addEventListener("change", (e) => {
     const k = e.target.dataset.k; if (!k) return;
-    const o = optDesc(k); if (!o || (o.kind !== "checkbox" && o.kind !== "select")) return;
-    settings[k] = o.kind === "select" ? e.target.value : e.target.checked;
+    const o = optDesc(k); if (!o || (o.kind !== "checkbox" && o.kind !== "select" && o.kind !== "hue")) return;
+    if (o.kind === "hue") e.target.value = Math.max(0, Math.min(3000, Math.round(+e.target.value) || 0));
+    settings[k] = o.kind === "hue" ? +e.target.value : o.kind === "select" ? e.target.value : e.target.checked;
     saveSettings();
     if (o.onChange) o.onChange();
     markDirty();
@@ -1034,6 +1045,7 @@ function setupInput() {
   });
   optBody.addEventListener("click", (e) => {
     if (e.target.closest(".opt-settings-data")) { openPreferencePanel(); return; }
+    if (e.target.closest(".opt-journalfile")) { saveJournalFile(); return; }
     if (e.target.closest(".opt-journal")) { toggleJournal(); return; }
     if (e.target.closest(".opt-infobar")) { toggleInfoBar(); return; }
     if (e.target.closest(".opt-counterbar")) { toggleCounterBar(); return; }

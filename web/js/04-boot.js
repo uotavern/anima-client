@@ -30,11 +30,13 @@ async function main() {
   // lines/pages) and clamp per event so one accelerated flick can't leap.
   app.canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
+    if (!settings.wheelZoom) return;
     let dy = e.deltaY;
     if (e.deltaMode === 1) dy *= 16;            // lines → ~px
     else if (e.deltaMode === 2) dy *= app.screen.height; // pages → ~px
     dy = Math.max(-100, Math.min(100, dy));     // cap a single event to ~10% zoom
     camZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, camZoom * Math.exp(-dy * ZOOM_WHEEL_K)));
+    rememberZoom();
     markDirty();
   }, { passive: false });
   buildGameCursors();  // UO-style arrow / target-reticle mouse cursors over the game
@@ -292,7 +294,8 @@ function fxFrame(now) {
   ctx.clearRect(0, 0, W, H);
 
   // --- night tint: light 0 = full day (no tint) → ~0x1F darkest ---
-  const light = settings.customLight ? settings.lightLevel : scene ? (scene.light || 0) : 0;
+  const served = scene ? (scene.light || 0) : 0;
+  const light = !settings.customLight ? served : settings.lightMin ? Math.min(served, settings.lightLevel) : settings.lightLevel;
   // ClassicUO multiplies the world by a brightness of `1 - light/32`; a near-black
   // overlay at alpha `a` approximates a multiply by `1 - a`, so `light/32` is the
   // authentic opacity. FX_MAX_NIGHT then caps it: we draw far fewer light sources
@@ -300,9 +303,13 @@ function fxFrame(now) {
   // Dark nights lifts that cap to ClassicUO's own strength.
   const target = Math.min(settings.darkNights ? 0.95 : FX_MAX_NIGHT, light / 32);
   fxTint += (target - fxTint) * Math.min(1, dt / 400); // smooth dawn/dusk glide
-  if (fxTint > 0.003) {
-    ctx.fillStyle = "rgba(8, 14, 40, " + fxTint.toFixed(3) + ")";
-    ctx.fillRect(0, 0, W, H);
+  // Alternative lights: no darkness at all, each light only adds a soft glow.
+  const glow = settings.altLights;
+  if (glow || fxTint > 0.003) {
+    if (!glow) {
+      ctx.fillStyle = "rgba(8, 14, 40, " + fxTint.toFixed(3) + ")";
+      ctx.fillRect(0, 0, W, H);
+    }
     // Per-object light sources: once it's dark enough to notice, erase soft holes
     // in the night overlay at each light (torches/lamps + the player), so the
     // bright game world shows through as a glow. destination-out subtracts the
@@ -315,17 +322,18 @@ function fxFrame(now) {
     // ClassicUO port (it has no personal light at all), so the day someone
     // removes it for fidelity the effect lights would go dark with it and
     // nothing would say why.
-    if (fxTint > 0.05 && scene && app && app.renderer) {
+    if ((glow || fxTint > 0.05) && scene && app && app.renderer) {
       const cssX = app.canvas.clientWidth / app.renderer.width;   // renderer→CSS px (x)
       const cssY = app.canvas.clientHeight / app.renderer.height; // renderer→CSS px (y)
       const ox = app.stage.position.x, oy = app.stage.position.y;
-      const center = 0.9 * fxTint; // erase strength at the glow's core
+      const center = glow ? 0.25 : 0.9 * fxTint; // erase strength at the glow's core
       const tinted = [];           // coloured lights, drawn additively after the erase
       ctx.save();
-      ctx.globalCompositeOperation = "destination-out";
+      ctx.globalCompositeOperation = glow ? "lighter" : "destination-out";
       // Erase one light's hole in the veil, centred on screen (sx, sy). Shared by
       // the scene's light list and the live-effect pass after it.
       const punch = (sx, sy, id, colour, r) => {
+        if (!settings.coloredLights) colour = 0;
         // The real shape from light.mul when we have it — every light-emitting
         // graphic names one through its tiledata Quality byte, and they are not
         // circles: a wall torch throws a lopsided cone, a campfire a wide oval.
@@ -336,23 +344,26 @@ function fxFrame(now) {
         if (img) {
           const w = img.width * camZoom * cssX, h = img.height * camZoom * cssY;
           if (sx < -w || sy < -h || sx > W + w || sy > H + h) return;
-          ctx.globalAlpha = center;
-          ctx.drawImage(img, sx - w / 2, sy - h / 2, w, h);   // centred, as ClassicUO draws it
-          ctx.globalAlpha = 1;
+          if (!glow) {
+            ctx.globalAlpha = center;
+            ctx.drawImage(img, sx - w / 2, sy - h / 2, w, h);   // centred, as ClassicUO draws it
+            ctx.globalAlpha = 1;
+          }
           // A coloured light also has to *add* its colour, not just clear the
           // veil — a red brazier should tint what it lights. Queue it for the
           // additive pass below, which is ClassicUO's light buffer: the erase
           // above brightens, this colours.
           if (colour) tinted.push([img, sx, sy, w, h]);
-          return;
+          if (!glow || colour) return;
         }
         // No shape (no light.mul on the server, or an id it has no entry for):
         // the plain radial falloff this pass used before.
         const rad = (r || 3) * 44 * cssX;
         if (sx < -rad || sy < -rad || sx > W + rad || sy > H + rad) return; // off-screen
         const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, rad);
-        g.addColorStop(0, "rgba(0,0,0," + center.toFixed(3) + ")");
-        g.addColorStop(1, "rgba(0,0,0,0)");
+        const rgb = glow ? "255,232,190" : "0,0,0";
+        g.addColorStop(0, `rgba(${rgb},${center.toFixed(3)})`);
+        g.addColorStop(1, `rgba(${rgb},0)`);
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.arc(sx, sy, rad, 0, 6.283);
@@ -438,7 +449,7 @@ function fxFrame(now) {
       // shows through a thin wash of the light's own colour.
       if (tinted.length) {
         ctx.save();
-        ctx.globalAlpha = 0.5 * fxTint;
+        ctx.globalAlpha = glow ? 0.5 : 0.5 * fxTint;
         for (const [img, sx, sy, w, h] of tinted) ctx.drawImage(img, sx - w / 2, sy - h / 2, w, h);
         ctx.restore();
       }

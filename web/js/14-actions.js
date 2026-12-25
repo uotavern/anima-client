@@ -64,6 +64,7 @@ function selectTarget(kind, mode) {
   }
   if (!pick) { addSysMessage("Nothing to target."); return 0; }
   selectedTarget = pick.serial >>> 0;
+  framedTarget = selectedTarget;
   rememberTargetEntity(selectedTarget);
   const name = pick.name || oplName(selectedTarget) || (kind === "object" ? itemPlateName(pick) : "") || "unnamed";
   addOverhead("self", "Target: " + name, 0, 0, performance.now());
@@ -84,6 +85,7 @@ function rememberUse(cmd) {
   else if (name === "useskill") lastUsed.skill = cmd;
   // ClassicUO's LastObject holds items only; mobile serials are below 0x40000000.
   else if (name === "use" && Number(cmd.slice(4)) >= 0x40000000) lastUsed.object = cmd;
+  noteFramed(name, Number(cmd.slice(name.length + 1)));
 }
 function repeatLast(kind) {
   if (lastUsed[kind]) sendInput(lastUsed[kind]);
@@ -188,6 +190,7 @@ function closeInactiveHealthBars() {
 function zoomCamera(dir) {
   const next = dir === "in" ? camZoom * 1.1 : dir === "out" ? camZoom / 1.1 : 1;
   camZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, next));
+  rememberZoom();
   markDirty();
 }
 
@@ -333,11 +336,8 @@ function takeScreenshot() {
   app.renderer.render(app.stage);
   app.canvas.toBlob((blob) => {
     if (!blob) { addSysMessage("Screenshot failed."); return; }
-    const url = URL.createObjectURL(blob), link = document.createElement("a");
-    link.href = url; link.download = "anima-screenshot.png";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-    addSysMessage("Screenshot saved: anima-screenshot.png");
+    saveBlob(blob, "anima-screenshot.png");
+    if (settings.shotMessage) addSysMessage("Screenshot saved: anima-screenshot.png");
   }, "image/png");
 }
 
@@ -368,7 +368,7 @@ function makeMacroButton(m, x, y) {
   el.style.top = (y ?? window.innerHeight - 260 + n * 16) + "px";
   dragFloating(el, el, FLOAT_BUTTONS, saveFloatingButtons, () => {
     const live = macros.find((x) => x.id === m.id);
-    if (live) { runMacro(live); flashButton(el); }
+    if (live && buttonReady(el)) { runMacro(live); flashButton(el); }
   });
   el.querySelector(".sg-close").addEventListener("click", () => { removeMacroButton(m.id); saveMacroButtons(); });
   document.body.appendChild(el);
@@ -466,7 +466,7 @@ addMacroVerbs([
   { t: "viewrange", label: "set view range", params: [{ kind: "int", ph: "5 to 24 tiles", min: 5 }],
     build: ([v]) => (v <= 24 ? { t: "viewrange", n: v } : null), text: (a) => `view range ${a.n}`,
     valid: (a) => prefInteger(a.n, 5, 24),
-    run: (a) => { sendInput("viewrange:" + a.n); return 0; } },
+    run: (a) => { setViewRange(a.n); return 0; } },
   // One step (or one turn), through the same prediction as a held key.
   pickVerb("walk", "walk", WALK_DIRS, (v) => {
     if (held.has(Number(v))) return;              // the player is already walking that way

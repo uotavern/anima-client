@@ -309,6 +309,12 @@
         max-width: 320px; line-height: 1.35; box-shadow: 0 4px 16px rgba(0,0,0,.5);
       }
       /* OPL lines: the name (line 0) stands out; mods are dimmer. */
+      #tip { zoom: var(--tip-zoom, 1); }
+      #tip.hued .tip-mod { color: var(--tip-color); }
+      #mouseaura { position: fixed; width: 72px; height: 40px; transform: translate(-50%, -50%);
+        pointer-events: none; z-index: 5; }
+      .opt-hue { width: 58px; }
+      .opt-hue-sw { width: 14px; height: 14px; margin-left: auto; border: 1px solid #3a4250; border-radius: 3px; }
       #tip .tip-name { color: #ffd98a; font-weight: 600; white-space: normal; }
       #tip .tip-mod  { color: #aeb6c2; white-space: normal; }
       #tip .tip-sw   { display: inline-block; width: 11px; height: 11px; border-radius: 2px;
@@ -623,9 +629,9 @@
       /* ---- counter bar (ClassicUO CounterBarGump) ---- */
       #counterbar { top: 130px; left: 210px; width: auto; display: none; }
       #counterbar.on { display: block; }
-      #cb-slots { display: flex; flex-wrap: wrap; gap: 4px; max-width: 228px; }
+      #cb-slots { display: flex; flex-wrap: wrap; gap: 4px; max-width: calc(5 * var(--cb-size, 40px) + 28px); }
       .cb-slot {
-        position: relative; width: 40px; height: 40px; flex: none;
+        position: relative; width: var(--cb-size, 40px); height: var(--cb-size, 40px); flex: none;
         border: 1px solid #34404f; border-radius: 4px; background: rgba(12, 16, 22, .55);
         cursor: pointer; user-select: none;
       }
@@ -633,7 +639,7 @@
       .cb-slot:hover { border-color: #d9c341; }
       .cb-slot.sel { border-color: #4a90d9; }
       .cb-slot.low { border-color: #e5484d; }
-      .cb-slot img { position: absolute; inset: 0; margin: auto; max-width: 38px; max-height: 38px;
+      .cb-slot img { position: absolute; inset: 0; margin: auto; max-width: calc(100% - 2px); max-height: calc(100% - 2px);
                      image-rendering: pixelated; pointer-events: none; }
       .cb-amt { position: absolute; left: 2px; bottom: 0; font-size: 10px; color: #e6e9ee;
                 text-shadow: 0 0 2px #000, 0 0 2px #000; pointer-events: none; }
@@ -986,7 +992,8 @@
       .cont-art .cont-bg { display: block; max-width: none; }
       .cont-art .cont-item { border: 0; background: none; width: auto; height: auto; }
       .cont-art .cont-item:hover { border: 0; background: rgba(138, 180, 248, .18); }
-      .cont-art .cont-icon { display: block; }
+      .cont-art .cont-icon { display: block; zoom: var(--item-zoom, 1); }
+      .cont-item.bag-here { outline: 2px solid #ffd24a; }
       .cont-art .cont-eye {
         position: absolute; left: 45px; top: 30px; pointer-events: none;
         image-rendering: pixelated;
@@ -1317,6 +1324,7 @@
         padding: 3px 4px 4px; box-shadow: 0 2px 10px rgba(0, 0, 0, .45);
         font: 11px ui-monospace, Menlo, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
       }
+      .bars-black .hb-win { background: #000; }
       .hb-title { display: flex; align-items: center; gap: 4px; cursor: move; }
       .hb-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
       .hb-close { color: #6b7280; cursor: pointer; padding: 0 2px; }
@@ -1912,6 +1920,7 @@
     <script src="js/12-input.js"></script>
     <script src="js/13-macros.js"></script>
     <script src="js/14-actions.js"></script>
+    <script src="js/15-profile.js"></script>
     <script src="preferences-ui.js"></script>
     <script src="js/15-replay.js?v=replay-video-21"></script>
     <script src="js/99-start.js"></script>

@@ -123,6 +123,7 @@ pub(super) fn parse_house_design_command(body: &str) -> Option<Action> {
 /// (private party message) · `partyloot:<0|1>` (let the party loot our corpse) ·
 /// `statusreq[:<serial>]` (0x34 type 4; omitted = self, a party member's serial
 /// makes the server answer with their real mana/stam) · `viewrange:<5..24>` (0xC8) ·
+/// `speechhue:<mode>:<0..3000>` · `publichouse:<0|1>` (0xFB) ·
 /// `prompt:<text>` / `promptcancel`
 /// (answer/cancel a pending 0x9A ASCII / 0xC2 Unicode server text prompt) ·
 /// `tipnav:<seq>:<0|1>` / `tipclose:<seq>` (previous/next or dismiss an exact
@@ -174,6 +175,17 @@ pub(super) fn parse_command(body: &str) -> Option<Action> {
             text: arg.to_string(),
             mode: SpeechMode::from_name(cmd)?,
         }),
+        // speechhue:<mode>:<0..3000> — the hue that mode is spoken in from now on.
+        "speechhue" => {
+            let (mode, hue) = arg.split_once(':')?;
+            let hue: u16 = hue.parse().ok()?;
+            (hue <= 3000).then_some(Action::SpeechHue {
+                mode: SpeechMode::from_name(mode)?,
+                hue,
+            })
+        }
+        // publichouse:<0|1> — whether to be shown public houses' contents (0xFB).
+        "publichouse" => Some(Action::PublicHouseContent { show: arg == "1" }),
         "party" => Some(Action::PartySay {
             text: arg.to_string(),
         }),
@@ -886,6 +898,23 @@ mod command_tests {
         assert!(parse_command("profile:bad").is_none());
         assert!(parse_command("profileupdate:bad:text").is_none());
         assert!(parse_command("profileclose:bad").is_none());
+    }
+
+    #[test]
+    fn speech_hue_and_house_content_commands() {
+        assert_eq!(
+            parse_command("speechhue:yell:33"),
+            Some(Action::SpeechHue {
+                mode: SpeechMode::Yell,
+                hue: 33,
+            })
+        );
+        assert_eq!(parse_command("speechhue:shout:33"), None);
+        assert_eq!(parse_command("speechhue:yell:3001"), None);
+        assert_eq!(
+            parse_command("publichouse:1"),
+            Some(Action::PublicHouseContent { show: true })
+        );
     }
 
     #[test]

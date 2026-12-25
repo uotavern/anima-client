@@ -726,10 +726,10 @@ function autoOpenCorpses(s) {
   // ClassicUO's `CorpseOpenOptions`, whose default (3) is both guards at once:
   // don't open while a target cursor is up (the window would swallow the click
   // the cursor is waiting for) and don't open while hidden (a window opening on
-  // its own is a giveaway). Fixed at that default rather than adding two more
-  // settings for a pair that is on by default and rarely changed.
-  if (typeof targetingActive === "function" && targetingActive()) return;
-  if (me.hidden) return;
+  // its own is a giveaway).
+  const guard = settings.corpseGuard;
+  if ((guard === "both" || guard === "target") && typeof targetingActive === "function" && targetingActive()) return;
+  if ((guard === "both" || guard === "hidden") && me.hidden) return;
   const range = Math.max(1, settings.autoOpenCorpseRange | 0);
   for (const it of (s.items || [])) {
     if ((it.g | 0) !== CORPSE_GRAPHIC) continue;
@@ -950,6 +950,9 @@ function openContainer(serial) {
   // `.cont-item` so grabbing an item lifts it instead). Harmless in grid mode
   // too (dragging empty grid space just moves the window).
   makeDraggable(el, body);
+  placeContainer(el, serial);
+  el.addEventListener("mouseenter", () => markBag(serial, true));
+  el.addEventListener("mouseleave", () => markBag(serial, false));
   // Right-click closes the container, as in ClassicUO (`CanCloseWithRightClick`,
   // ContainerGump.cs:151) — the only close affordance once the title bar's ✕ is
   // hidden. stopPropagation keeps it off the world canvas behind.
@@ -976,6 +979,7 @@ function openContainer(serial) {
   const win = { el, body, label, view, gridView: false, _sig: null };
   addContainerSearch(win, serial);
   view.addEventListener("click", () => {
+    if (isCorpseContainer(serial) && settings.gridLoot) { win.bodyView = !win.bodyView; win.artFailed = false; refreshContainer(serial); return; }
     win.gridView = !win.gridView && !win.artFailed;
     win.artFailed = false;
     saveBagView(win);
@@ -1022,7 +1026,8 @@ function containerSignature(scene, serial) {
   const g = scene && scene.contGumps && scene.contGumps[String(serial)];
   const gid = g === undefined ? "?" : g | 0;
   const info = (scene && scene.contInfo && scene.contInfo[String(serial)]) || {};
-  const head = `${gid}:${info.g | 0}:${info.name || ""}:${settings.gridContainers ? 1 : 0}:${settings.gridLoot ? 1 : 0}:${settings.containerScale | 0}`;
+  const head = `${gid}:${info.g | 0}:${info.name || ""}:${settings.gridContainers ? 1 : 0}:${settings.gridLoot ? 1 : 0}:${settings.containerScale | 0}`
+    + `:${+settings.scaleItems}${+settings.hueBags}${+settings.largeBags}${+settings.corpseSwitch}:${settings.packStyle}:${info.hue | 0}`;
   // A name can arrive after the user starts searching, with no item movement.
   const search = dialogWindow("containers", serial)?.search;
   const needsNames = search && !search.bar.hidden
@@ -1080,7 +1085,7 @@ function refreshContainer(serial) {
   // outside the bag; we clip with `overflow: hidden` instead, which needs no
   // 78-entry table to be ported and cannot disagree with the server about
   // where the item actually is.
-  const gump = (scene && scene.contGumps && scene.contGumps[String(serial)]) | 0;
+  const gump = containerArt((scene && scene.contGumps && scene.contGumps[String(serial)]) | 0, serial);
   // Did 0x24 actually NAME a gump for this container, or have we simply not
   // heard it yet? `contGumps` is keyed by serial (`World::container_gumps`), so
   // presence is the answer — not the id being nonzero. Only the second state is
@@ -1110,7 +1115,8 @@ function refreshContainer(serial) {
   // corpse falls back to the uniform grid and gains click-to-take, which is
   // what ClassicUO's separate `GridLootGump` exists to do. Switchable in
   // Options for anyone who wants the real corpse art back.
-  const loot = settings.gridLoot && isCorpseContainer(serial);
+  const corpseGrid = settings.gridLoot && isCorpseContainer(serial);
+  const loot = corpseGrid && !(settings.corpseSwitch && win.bodyView);
   // `gridContainers` forces the titled grid for EVERY container (the owner's
   // customized view); authentic is the traditional gump otherwise.
   const canShowArt = gump > 0 && !loot && !settings.gridContainers;
@@ -1118,7 +1124,7 @@ function refreshContainer(serial) {
   const authentic = canShowArt && !win.gridView && !win.artFailed;
   // Never hide part of a corpse under the Loot all button.
   win.search.bar.hidden = authentic || loot || (!gumpKnown && !settings.gridContainers);
-  win.view.hidden = !canShowArt;
+  win.view.hidden = !canShowArt && !(corpseGrid && settings.corpseSwitch);
   win.view.textContent = authentic ? "Grid" : "Original";
   win.view.title = authentic ? "Show items in a grid" : "Restore original layout";
   win.view.setAttribute("aria-label", win.view.textContent + " — " + (cname || "Container"));
@@ -1181,7 +1187,7 @@ function refreshContainer(serial) {
   if (authentic) {
     const bg = document.createElement("img");
     bg.className = "cont-bg";
-    bg.src = `gump/${gump}.png`;
+    bg.src = `gump/${gump}.png` + (settings.hueBags && gump !== CORPSE_GUMP ? hueQuery(info.hue | 0) : "");
     bg.draggable = false;
     // Size the window to the gump texture, like ClassicUO's ContainerGump
     // (`Width = _gumpPicContainer.Width`), instead of a fixed 252px that clips a
@@ -1192,6 +1198,7 @@ function refreshContainer(serial) {
     const scale = containerScaleFor(gump);
     const sizeTo = win.minimized ? null : sizeContainerToGump(win, gump, scale);
     body.style.zoom = scale !== 1 ? String(scale) : "";
+    body.style.setProperty?.("--item-zoom", settings.scaleItems ? 1 : 1 / scale);
     bg.onload = () => {
       if (bg.parentNode !== body) return;
       gumpArtSize.set(gump, bg.naturalWidth);
@@ -1200,7 +1207,10 @@ function refreshContainer(serial) {
     // Rebuild cells too: switching CSS classes leaves absolute coordinates behind.
     bg.onerror = () => {
       if (bg.parentNode !== body) return;
-      win.artFailed = true;
+      // Swapped-in art this client's files lack: go back to the server's own.
+      const served = (scene && scene.contGumps && scene.contGumps[String(serial)]) | 0;
+      if (gump !== served) missingBagArt.add(gump);
+      else win.artFailed = true;
       refreshContainer(serial);
     };
     body.appendChild(bg);

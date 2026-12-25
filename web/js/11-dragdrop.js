@@ -119,8 +119,8 @@ function contItemAt(clientX, clientY, from) {
 // Place/refresh the floating ghost image at the cursor (page coords).
 function moveGhost(clientX, clientY) {
   if (!dragGhost) return;
-  dragGhost.style.left = clientX + "px";
-  dragGhost.style.top = clientY + "px";
+  dragGhost.style.left = clientX - grabOffset.x + "px";
+  dragGhost.style.top = clientY - grabOffset.y + "px";
 }
 // Tear down any in-progress ground drag (ghost + state).
 function endGroundDrag() {
@@ -169,6 +169,7 @@ function liftToCursor(serial, g, amount, clientX, clientY, hue) {
 // Drop the held item from the cursor: clear state and remove the ghost.
 function clearCursorItem() {
   cursorItem = null; liftDrag = false;
+  grabOffset = { x: 0, y: 0 };
   if (dragGhost) { dragGhost.remove(); dragGhost = null; }
 }
 // Where a released item's TOP-LEFT goes, in the drop box's own pixel space.
@@ -204,8 +205,8 @@ function dropPointIn(box, clientX, clientY) {
   // is art pixels. Sending screen pixels put a drop 67px off at 150%.
   const kx = (box.offsetWidth && r.width / box.offsetWidth) || 1;
   const ky = (box.offsetHeight && r.height / box.offsetHeight) || 1;
-  let x = Math.round((clientX - r.left) / kx) - (w >> 1);
-  let y = Math.round((clientY - r.top) / ky) - (h >> 1);
+  let x = Math.round((clientX - grabOffset.x - r.left) / kx) - (w >> 1);
+  let y = Math.round((clientY - grabOffset.y - r.top) / ky) - (h >> 1);
   if (x + w > bw) x = bw - w;
   if (y + h > bh) y = bh - h;
   if (x < 0) x = 0;
@@ -946,6 +947,7 @@ function setupItemDnD() {
       groundDrag.started = true;
       if (clickPend && (clickPend.serial >>> 0) === groundDrag.serial) { clearTimeout(clickPend.timer); clickPend = null; }
       const { serial, g, amount, st, hue } = groundDrag;
+      noteGrabPoint(groundDrag);
       groundDrag = null;
       // A STACKABLE stack (amount > 1): mirror ClassicUO's SplitMenuGump — a plain
       // drag opens a split dialog to pick how many to lift; SHIFT+drag skips it and

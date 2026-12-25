@@ -43,8 +43,9 @@ function applyTipOpacity() {
 }
 // Hover an entity (item OR mobile). Shows its OPL if we have it, else requests once.
 function hoverEntity(serial) {
-  if (!settings.tooltips) return;          // OPL tooltips disabled in Options
   serial = serial >>> 0;
+  hoverSerial = serial;
+  if (!settings.tooltips) return;          // OPL tooltips disabled in Options
   tipSerial = serial;
   tipShowAt = performance.now() + settings.tipDelay;
   const lines = scene && scene.opl ? scene.opl[serial] : null;
@@ -64,6 +65,7 @@ function hoverItem(serial) { hoverEntity(serial); }
 // request so a later re-hover retries (the first one may have been dropped).
 function hoverOut(serial) {
   serial = serial >>> 0;
+  if (hoverSerial === serial) hoverSerial = 0;
   if (tipSerial === serial) { tipSerial = null; hideTip(); }
   const lines = scene && scene.opl ? scene.opl[serial] : null;
   if (!(lines && lines.length)) oplReq.delete(serial);

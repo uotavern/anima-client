@@ -238,7 +238,7 @@ function connectSoundStream() {
 
 // Sync the looping background track to scene.music (id or null = stop).
 function updateMusic(s) {
-  const id = s && s.music != null ? (s.music | 0) : null;
+  const id = musicFor(s);   // the scene's track, or a war track (15-profile.js)
   if (id !== curMusicId) {
     curMusicId = id;
     if (id == null) {

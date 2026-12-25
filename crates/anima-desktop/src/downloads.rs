@@ -1,4 +1,4 @@
-//! Only the renderer's local settings/profile exports and screenshots may use the native downloader.
+//! Only the renderer's local settings/profile exports, screenshots and journal may use the native downloader.
 use std::path::Path;
 use tauri::Url;
 
@@ -22,6 +22,8 @@ pub fn settings_file(destination: &Path, downloads: &Path) -> bool {
         )
     } else if let Some(stem) = name.strip_suffix(".png") {
         (stem, &["anima-screenshot"])
+    } else if let Some(stem) = name.strip_suffix(".txt") {
+        (stem, &["anima-journal"])
     } else {
         return false;
     };
@@ -56,6 +58,7 @@ mod tests {
         for name in [
             "anima-settings.json",
             "anima-settings (2).json",
+            "anima-journal.txt",
             "anima-settings-recovery.json",
             "anima-settings-recovery (3).json",
             "anima-worlds.json",

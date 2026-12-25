@@ -37,6 +37,7 @@ function makeDraggable(win, handle, onMove) {
     if (e.target.closest && e.target.closest(".cont-item")) return;
     e.preventDefault();
     bringToFront(win);
+    if (settings.altMove && !e.altKey) return;
     const r = win.getBoundingClientRect();
     const dx = e.clientX - r.left, dy = e.clientY - r.top;
     const move = (ev) => {
@@ -1009,6 +1010,7 @@ function checkSkillGains(s) {
     if (b !== prev) {
       const delta = (Math.abs(b - prev) / 10).toFixed(1);
       const verb = b > prev ? "increased" : "decreased";
+      if (Math.abs(b - prev) < settings.skillStep) continue;   // ShowSkillsChangedDeltaValue
       if (settings.skillMessages) addSysMessage(`Your skill in ${skillName(id)} has ${verb} by ${delta}.`);
       prevSkillBase.set(id, b);
     }
@@ -1178,7 +1180,7 @@ function makeSpellButton(id, icon, name, x, y) {
   el.innerHTML = `<img class="spell-gump-ic" src="gump/${icon | 0}.png" alt="" crossorigin="anonymous"`
     + ` onerror="this.style.visibility='hidden'"><span class="sg-close gump-close">✕</span>`;
   // Stationary press = cast; a drag repositions it (same model as skill buttons).
-  dragFloating(el, el, FLOAT_BUTTONS, saveFloatingButtons, () => { castSpell(id | 0); flashButton(el); });
+  dragFloating(el, el, FLOAT_BUTTONS, saveFloatingButtons, () => { if (!buttonReady(el)) return; castSpell(id | 0); flashButton(el); });
   el.querySelector(".sg-close").addEventListener("click", () => { el.remove(); saveSpellButtons(); });
   document.body.appendChild(el);
   return el;

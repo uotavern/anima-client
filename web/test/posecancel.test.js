@@ -20,7 +20,8 @@ function moveCtx() {
   const ctx = newContext();
   ctx.load("dialogs.js", "00-state.js", "01-audio.js", "02-textures.js", "03-world.js",
            "04-boot.js", "05-poll.js", "06-movement.js", "07-hud.js", "08-overlays.js",
-           "09-gumps.js", "10-housing.js", "11-dragdrop.js", "12-input.js");
+           "09-gumps.js", "10-housing.js", "11-dragdrop.js", "12-input.js",
+           "13-macros.js", "14-actions.js", "15-profile.js");
   ctx.run(`
     world = new PIXI.Container(); mobs = new PIXI.Container();
     entLayer = new PIXI.Graphics(); barLayer = new PIXI.Container();

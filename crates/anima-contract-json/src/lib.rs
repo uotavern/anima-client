@@ -995,6 +995,11 @@ pub fn action_from_json(v: &Value) -> Result<Action, String> {
                     .ok_or_else(|| format!("action Say has unknown mode '{name}'"))?,
             },
         }),
+        "SpeechHue" => Ok(Action::SpeechHue {
+            mode: SpeechMode::from_name(&text("mode"))
+                .ok_or("action SpeechHue has an unknown mode")?,
+            hue: v.get("hue").and_then(Value::as_u64).unwrap_or(0x34) as u16,
+        }),
         "PartySay" => Ok(Action::PartySay { text: text("text") }),
         "Attack" => Ok(Action::Attack {
             serial: req_u32("serial")?,
@@ -1753,6 +1758,13 @@ mod tests {
             (
                 json!({"type": "Animate", "action": 32}),
                 Action::Animate { action: 32 },
+            ),
+            (
+                json!({"type": "SpeechHue", "mode": "yell", "hue": 33}),
+                Action::SpeechHue {
+                    mode: SpeechMode::Yell,
+                    hue: 33,
+                },
             ),
             (
                 json!({"type": "PublicHouseContent", "show": true}),

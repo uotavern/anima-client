@@ -149,6 +149,7 @@ async function poll(force = false) {
     if (spellbookOn) { refreshSpellMana(); refreshSpellbookContent(); refreshActiveSpells(); } // keep the spellbook live (mana + book content + active stances)
     if (skillsOn) refreshSkills();  // keep the skills window live (values/locks change)
     checkStatChanges(scene);
+    profileTick(scene);
     restoreHealthBars(scene);
     checkSkillGains(scene);  // announce skill base changes as journal system messages
     if (scene.bboard) requestMissingBBSummaries(scene, scene.bboard); // 0x71 headers
@@ -207,7 +208,7 @@ function updateDeathUI(s) {
   const map = document.getElementById("map");
   if (map) map.classList.toggle("dead", dead && settings.deathEffect);
   const banner = document.getElementById("deadbanner");
-  if (banner) banner.style.display = dead && performance.now() < deathBannerUntil ? "block" : "none";
+  if (banner) banner.style.display = settings.deathBanner && dead && performance.now() < deathBannerUntil ? "block" : "none";
 }
 
 // ClassicUO BoatMovingManager velocity table. A segment starts when its 0xF6
@@ -599,7 +600,8 @@ function syncWorld(s) {
       }
       if (e) { world.removeChild(e.sp); e.sp.destroy(); }
       world.addChild(sp);
-      tilePool.set(key, { sp, g: dg, z: z0, url: texUrl, fallback, gray: beyondView });
+      tilePool.set(key, { sp, g: dg, z: z0, url: texUrl, fallback, gray: beyondView,
+                          wet: !beyondView && !fallback && !(t.tx > 0) });
     }
   }
   // Server now sends statics across the whole land window, including the

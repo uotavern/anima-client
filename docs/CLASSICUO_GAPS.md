@@ -2442,6 +2442,66 @@ could arrive before its pickup. The server then ignored it and left the item in
 the player's hand, invisible. Item moves now wait for the previous one. Looting a
 pile also took one item instead of all of them.
 
-**Not done:** `EnableCaveBorder` (this ClassicUO has the setting but nothing draws
-it), credits, frame-rate limits (the renderer already draws on demand), and
-fixed container positions (windows already remember where they were).
+### Second pass (2026-12-25)
+
+A property-by-property reading of `Profile.cs` and `MacroType` found more than the
+first pass had listed. New code is in `web/js/15-profile.js`; tests are in
+`web/test/profile.test.js`. Every option starts at what this client did before.
+
+**Closed — macros:** paste into chat; close one named window; next last target;
+view range up/down/max/min/default; gray-out toggle; see-through and target frame
+toggles; look
+toward or away from the mouse while the key is held; best potion of a kind and the
+special items (stones, apple, petals, smoke bomb, trapped box); open a given
+spellbook; save the journal.
+
+**Closed — options:**
+- Colors: speech, whisper, emote, yell, guild and alliance (`SpeechHue`, sent with
+  the message); party, notoriety, state tints, party aura, tooltip text; spell
+  words by kind.
+- Text: overhead time, scaling and fading; spell words as name or both; names of
+  arriving mobiles and corpses; smallest skill change; damage per second.
+- Picture: moving water; alternative and uncolored lights; a fixed light that only
+  brightens; object fading; see-through; a frame around the current target;
+  highlight and glow under the mouse;
+  "You are dead" banner; wheel zoom, remembered zoom, Ctrl reset.
+- Keys: war mode while Tab is held; Tab, arrows or letter shortcuts off; keep
+  walking after right+left click; Shift for context menus; chat opened by `[` and
+  similar keys; Shift+Enter keeps chat open; buttons on double-click; a macro from a
+  spell with Ctrl+Alt+click.
+- Windows: Alt to move; close a joined group; counter cell size, threshold and
+  flash; info bar underline; drag-select start and grouping; black health bars.
+- Containers: where they open; unscaled items; hold items where grabbed; mark the
+  bag; dyed, large and alternative backpack art; body view beside the loot grid.
+- World: doors without stopping; corpse-opening limits; lifting an item the drag
+  crosses; public house contents (0xFB); combat music.
+- World map: sextant, grid, own name and health, member names and health, where you
+  died, answering a target cursor.
+
+**Differences to know about:**
+- The journal is written when asked, not continuously; a page cannot append to a
+  file. Up to 20,000 lines of the session are kept for it.
+- "Without stopping" sends the door request 80 ms before the step. The server
+  still decides; if it refuses, the step is corrected like any other.
+- The loot grid and the body share one window with a button between them, where
+  ClassicUO's `GridLootType` 2 opens two.
+- "Hold items where grabbed" applies to items in windows, not on the ground.
+- Best potions are ranked by name, so English item names are assumed.
+- Sextant readings also show on a 6144-wide Britannia, where ClassicUO hides them.
+- ClassicUO's DPS never drops old hits (its window test is inverted). Ours uses
+  the 15 seconds it meant to.
+
+**Not done, and why:**
+- Click-to-walk (`EnablePathfind`, `UseShiftToPathfind`): removed here on request.
+- `EnableCaveBorder`, `EnableStatReport`, `EnableSkillReport`, `ToggleCaveTiles`:
+  ClassicUO stores them but nothing reads them.
+- `IgnoreStaminaCheck`: this client never predicts that check, so it acts as if on.
+- Window size, border, lock and position, FPS limits, xBR: the browser or desktop
+  shell owns the window, and drawing is already on demand.
+- Fonts (`ChatFont`, `TooltipFont`, `OverrideAllFonts`), chat gradient, top bar,
+  old status gump, standard skills gump, alternate journal: other looks for
+  ClassicUO's own windows. Tooltip size and color are covered.
+- `UseSmoothBoatMovement`, `SmoothMovements`, `PartyInviteGump`: always on here.
+- Minimize/maximize macros: only containers collapse, by clicking.
+- World-map houses, marker files, zones and other facets: no data reaches the page.
+- `UseKrEquipUnequipPacket`, `BandageSelfOld`, Razor macros, credits.
