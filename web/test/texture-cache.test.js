@@ -153,3 +153,24 @@ test("a late fallback image cannot resurrect an evicted mask", async () => {
   eq(images[0].src, ""); eq(ctx.get("alphaMaskPending").size, 0);
   late(); ok(!ctx.get("alphaMaskCache").has("old.png"));
 });
+
+test("a sloped tile or seated figure frees its geometry with its mesh", () => {
+  const { ctx } = fixture();
+  ctx.set("__tex", { width: 44, height: 44, source: { uid: 7, once() {} } });
+  for (const make of ["makeStretchedTile(1, 1, 0, 1, 2, 3, __tex, [1, 1, 1, 1])", "makeSitMesh(__tex, false)"]) {
+    const mesh = ctx.run(make);
+    ok(!mesh.geometry.destroyed);
+    mesh.destroy();
+    ok(mesh.geometry.destroyed); ok(mesh.geometry.__buffersDestroyed, "and its vertex buffers");
+  }
+});
+
+test("a land shader is forgotten when its texture is unloaded", () => {
+  const { ctx } = fixture();
+  const gone = [];
+  ctx.set("__tex", { source: { uid: 7, once: (type, fn) => { if (type === "destroy") gone.push(fn); } } });
+  ctx.run("landShaderFor(__tex)"); ctx.run("landShaderFor(__tex)");
+  eq(ctx.get("landShaders").size, 1); eq(gone.length, 1);
+  gone[0]();
+  eq(ctx.get("landShaders").size, 0);
+});

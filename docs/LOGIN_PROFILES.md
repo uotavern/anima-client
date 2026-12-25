@@ -166,6 +166,7 @@ character. A status check never sends an account or password.
 - Native profile endpoints require a loopback peer, a literal loopback Host,
   same-origin requests and `X-Anima-Launcher: 1`. They are unavailable to LAN
   visitors even if the development server itself is exposed with `ANIMA_BIND`.
+  There the login screen says so and connects without saving anything.
 
 ## Validation
 
