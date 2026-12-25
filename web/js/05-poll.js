@@ -121,6 +121,7 @@ async function poll(force = false) {
     ingestLiftRejects(scene); // clear the held item + show a message (0x27 LiftRej)
     ingestDragCompletions(scene); // reconcile held-item cursor acknowledgements (0x28/0x29)
     ingestDeathScreen(scene); // start ClassicUO's short death banner timer (0x2C)
+    closeLeftContainers(scene); // before the opens, which may reopen the bank
     ingestContainerOpens(scene); // open a window for each server-initiated container open (0x24)
     ingestOpenUrls(scene); // ask before opening each validated external URL (0xA5)
     ingestSwings(scene); // briefly face the attacker toward the defender (0x2F Swing)

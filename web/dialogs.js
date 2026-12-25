@@ -442,8 +442,21 @@ function stepAside(el) {
     x = x + 26 > window.innerWidth - 120 ? 40 : x + 26;
     y = y + 26 > window.innerHeight - 120 ? 40 : y + 26;
   }
+  if (x === parseFloat(el.style.left) && y === parseFloat(el.style.top)) return;
   el.style.left = x + "px";
   el.style.top = y + "px";
+  // Its size is only known once its contents are in. Until the player takes hold
+  // of it, keep a place nobody chose from hanging off the screen.
+  if (typeof ResizeObserver === "undefined") return;
+  const seen = new ResizeObserver(() => { if (el.isConnected) keepWhole(el); else seen.disconnect(); });
+  seen.observe(el);
+  el.addEventListener("mousedown", () => seen.disconnect(), { once: true });
+}
+function keepWhole(el) {
+  const r = el.getBoundingClientRect();
+  if (!r.width) return;
+  el.style.left = Math.max(0, Math.min(r.left, window.innerWidth - r.width)) + "px";
+  el.style.top = Math.max(0, Math.min(r.top, window.innerHeight - r.height)) + "px";
 }
 // Pull a window fully back into view. Runs on restore AND whenever the browser
 // window changes size, because a position saved on a wide monitor is off-screen

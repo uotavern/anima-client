@@ -309,7 +309,7 @@
         position: fixed; display: none; z-index: 30; pointer-events: none;
         padding: 4px 9px; border-radius: 4px; border: 1px solid #2a2f37;
         background: rgba(8,11,16,.94); color: #e8ecf2; font-size: 11px; white-space: nowrap;
-        max-width: 320px; line-height: 1.35; box-shadow: 0 4px 16px rgba(0,0,0,.5);
+        width: max-content; max-width: 320px; line-height: 1.35; box-shadow: 0 4px 16px rgba(0,0,0,.5);
       }
       /* OPL lines: the name (line 0) stands out; mods are dimmer. */
       #tip { zoom: var(--tip-zoom, 1); }
@@ -488,6 +488,10 @@
         font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
       }
       .dlg-el input[type=checkbox], .dlg-el input[type=radio] { margin: 0; cursor: pointer; }
+      .dlg-switch input { position: absolute; inset: 0; width: 100% !important; height: 100% !important; opacity: 0; }
+      .dlg-switch img { display: block; pointer-events: none; image-rendering: pixelated; }
+      .dlg-switch input:checked ~ .sw-off, .dlg-switch input:not(:checked) ~ .sw-on, .dlg-el:not(.dlg-switch) > :is(.sw-on, .sw-off) { display: none; }
+      .dlg-switch input:focus-visible ~ img { outline: 2px solid #4a90d9; }
       /* Gump element kinds the layout parser used to drop: item art
          (tilepic), a tiled background (gumppictiled), a darkening overlay
          (checkertrans), and a cropped region of a graphic (picinpic). */

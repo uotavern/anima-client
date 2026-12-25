@@ -4,6 +4,7 @@
 //! it lives in its own file because it outgrew the module it tests. The
 //! ones marked `#[ignore]` need real UO data files — see docs/TESTING.md.
 
+use super::look::is_worn_hair;
 use super::*;
 use anima_assets::ZReason;
 
@@ -3998,6 +3999,14 @@ fn house_editor_uses_server_tiles_bounds_and_floor_instead_of_palette_or_ground(
         json!([]),
         "stale decoded tiles must not be offered as erase targets"
     );
+}
+
+#[test]
+fn hair_is_not_something_to_loot() {
+    assert!(is_worn_hair(FLAG_WEARABLE, 11));
+    assert!(is_worn_hair(FLAG_WEARABLE, 16));
+    assert!(!is_worn_hair(FLAG_WEARABLE, 6), "a helmet is");
+    assert!(!is_worn_hair(0, 11), "nor is every tile with that number");
 }
 
 #[test]
