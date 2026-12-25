@@ -1822,7 +1822,12 @@ function buildGumpWindow(g, { previous } = {}) {
     draggable: false, // wired below so the drag can also update gumpPos
   });
   if (!saved) gumpPos.set(gumpId, { left: parseInt(el.style.left, 10), top: parseInt(el.style.top, 10) });
-  const w = Math.max(80, g.w | 0), h = Math.max(48, g.h | 0);
+  // Many layouts start well inside their own corner (a runebook at x 100). Over
+  // the bare world that is nothing; in a window it is an empty strip.
+  const placed = (g.elements || []).filter((e) => e.t !== "tip" && e.t !== "oplTip");
+  const trim = (side) => placed.length ? Math.min(...placed.map((e) => e[side] | 0)) : 0;
+  const dx = trim("x"), dy = trim("y");
+  const w = Math.max(80, (g.w | 0) - dx), h = Math.max(48, (g.h | 0) - dy);
   const canvas = document.createElement("div");
   canvas.className = "dialog-canvas";
   canvas.style.width = w + "px";
@@ -1842,7 +1847,7 @@ function buildGumpWindow(g, { previous } = {}) {
   // otherwise show only its page-0 chrome, with no page ever matching.
   const maxPage = (g.elements || []).reduce((m, e) => Math.max(m, e.page | 0), 0);
   const page = previous ? Math.min(previous.page, maxPage || 1) : 1;
-  const win = { el, serial, gumpId, canvas, page, nodes: [] };
+  const win = { el, serial, gumpId, canvas, page, dx, dy, nodes: [], els: [] };
   const labelledElements = [];
   for (const e of (g.elements || [])) {
     const node = buildGumpElement(win, e);
@@ -1860,6 +1865,9 @@ function buildGumpWindow(g, { previous } = {}) {
     canvas.appendChild(node);
   }
   labelGumpButtons(win, labelledElements);
+  win.els = labelledElements;
+  el._gump = win;
+  paintGumpText(win);
   applyGumpPage(win);
   // Remember where the user drags this window, keyed by kind, so the next reopen
   // (fresh serial) lands there too.
@@ -1939,6 +1947,46 @@ function gumpSanitizeColor(raw) {
   const name = (raw || "").trim().toLowerCase();
   return GUMP_NAMED_COLORS.has(name) ? name : null;
 }
+// The nine arts of a `resizepic` from `g` on, row by row: corners at their own
+// size, edges and middle repeated between them (ClassicUO `ResizePic`).
+function gumpPanel(node, g) {
+  node.classList.add("dlg-panel");
+  for (let i = 0; i < 9; i++) {
+    const corner = i % 2 === 0 && i !== 4;
+    const cell = document.createElement(corner ? "img" : "div");
+    if (corner) {
+      cell.src = `gump/${g + i}.png`;
+      cell.alt = "";
+      if (i === 0) cell.onerror = () => { node.classList.remove("dlg-panel"); node.classList.add("dlg-bg"); };
+    } else cell.style.backgroundImage = `url(gump/${g + i}.png)`;
+    cell.className = "dlg-p" + i;
+    node.appendChild(cell);
+  }
+}
+// Color the words as the server says, where the server's own art is behind them.
+// The rest lies on our dark window and is made lighter where it would not show.
+// Runs again as pictures (their size) and hues (their color) arrive.
+function paintGumpText(win) {
+  const dark = (c) => c === "black" || gumpReadableColor(c) !== c;
+  win.els.forEach(({ element: e, node }, i) => {
+    if (e.t !== "text") return;
+    const x = (e.x | 0) + 2, y = (e.y | 0) + 6;
+    const onArt = !!e.bg || win.els.slice(0, i).some(({ element: b }) => {
+      const w = b.t === "pic" ? b.pw : b.w, h = b.t === "pic" ? b.ph : b.h;
+      return (b.t === "bg" || b.t === "tiled" || b.t === "pic") && (!(b.page | 0) || (b.page | 0) === (e.page | 0))
+        && x >= (b.x | 0) && y >= (b.y | 0) && x < (b.x | 0) + (w | 0) && y < (b.y | 0) + (h | 0);
+    });
+    // Without a color: black, or white in a scrolled block that has no panel (HtmlControl).
+    const own = e.h ? gumpSanitizeColor(e.c) || (e.sb && !e.bg ? "white" : "black") : hueHex(e.hue | 0);
+    const shown = (c) => (c && (onArt ? c : gumpReadableColor(c))) || "";
+    node.style.color = shown(own);
+    node.classList.toggle("dlg-outline", !e.h && !!own && !dark(own));
+    for (const span of node.querySelectorAll("[data-gc]")) span.style.color = shown(span.dataset.gc);
+  });
+}
+function repaintGumps() {
+  for (const el of document.querySelectorAll(".dialog-win")) if (el._gump) paintGumpText(el._gump);
+}
 // Servers pick text colors for light stone and parchment. Our windows are dark,
 // so a dark one is lifted toward white, keeping its hue.
 function gumpReadableColor(color) {
@@ -1998,7 +2046,8 @@ function renderGumpHtml(raw, boxWidth) {
     if (!text) return;
     if (color) {
       const span = document.createElement("span");
-      span.style.color = color; // already sanitized — see gumpSanitizeColor
+      span.dataset.gc = color; // already sanitized — see gumpSanitizeColor
+      span.style.color = gumpReadableColor(color) || "";
       span.appendChild(document.createTextNode(text));
       top().el.appendChild(span);
     } else {
@@ -2061,7 +2110,7 @@ function renderGumpHtml(raw, boxWidth) {
       case "SMALL": openInline("gh-small", name); break;
       case "BASEFONT": {
         const cm = rest.match(/color\s*=\s*"?([^"\s>]+)"?/i);
-        color = cm ? gumpReadableColor(gumpSanitizeColor(cm[1])) : null; // bare <basefont> resets
+        color = cm ? gumpSanitizeColor(cm[1]) : null; // bare <basefont> resets
         break;
       }
       // Unknown tag (<A HREF>, <P>, …): stripped, inner text kept — track it
@@ -2075,12 +2124,27 @@ function buildGumpElement(win, e) {
   const { serial, gumpId } = win;
   const node = document.createElement(e.t === "button" || e.t === "btnart" ? "button" : "div");
   node.className = "dlg-el";
-  node.style.left = (e.x | 0) + "px";
-  node.style.top = (e.y | 0) + "px";
+  node.style.left = (e.x | 0) - win.dx + "px";
+  node.style.top = (e.y | 0) - win.dy + "px";
   if (e.t === "bg") {
-    node.classList.add("dlg-bg");
-    if (e.w) node.style.width = (e.w | 0) + "px";
-    if (e.h) node.style.height = (e.h | 0) + "px";
+    gumpPanel(node, e.g | 0);
+    node.style.width = (e.w | 0) + "px";
+    node.style.height = (e.h | 0) + "px";
+  } else if (e.t === "pic") {
+    node.classList.add("dlg-tile");
+    const img = document.createElement("img");
+    img.src = `gump/${e.g | 0}.png` + ((e.hue | 0) ? `?hue=${e.hue | 0}` : "");
+    img.alt = "";
+    img.onerror = () => img.remove();
+    img.onload = () => {
+      e.pw = img.naturalWidth; e.ph = img.naturalHeight;
+      // The layout's size does not count pictures, whose size it cannot know.
+      for (const [side, need] of [["width", (e.x | 0) - win.dx + e.pw], ["height", (e.y | 0) - win.dy + e.ph]]) {
+        if (need > parseInt(win.canvas.style[side], 10)) win.canvas.style[side] = need + "px";
+      }
+      paintGumpText(win);
+    };
+    node.appendChild(img);
   } else if (e.t === "text") {
     node.classList.add("dlg-text");
     // croppedtext (w present) gets a clip box (.dlg-text-crop: overflow
@@ -2093,17 +2157,22 @@ function buildGumpElement(win, e) {
     // …), which renderGumpHtml turns into safe, styled DOM nodes instead of
     // literal tag text.
     if (e.w) { node.classList.add("dlg-text-crop"); node.style.width = (e.w | 0) + "px"; }
+    let box = node;   // what holds the words: on a panel of its own, a box above it
     if (e.w && e.h) {
-      node.classList.add("dlg-html");
-      if (e.bg) node.classList.add("dlg-html-bg");
+      if (e.bg) {
+        gumpPanel(node, 0x2486);
+        box = document.createElement("div");
+        node.appendChild(box);
+        box.classList.add("dlg-html-bg");
+      }
+      box.classList.add("dlg-html");
       // Whole lines only: a low box would show the top half of a second one.
       const line = 12.5, lines = Math.max(1, Math.floor((e.h | 0) / line));
       const tall = e.sb || lines >= 4;
-      if (tall) node.classList.add("dlg-scroll");
+      if (tall) box.classList.add("dlg-scroll");
       node.style.height = (tall || e.bg ? e.h | 0 : lines * line) + "px";
-      if (e.c) node.style.color = gumpReadableColor(gumpSanitizeColor(e.c)) || "";
     }
-    node.appendChild(renderGumpHtml(e.s || "", e.w ? (e.w | 0) : null));
+    box.appendChild(renderGumpHtml(e.s || "", e.w ? (e.w | 0) : null));
   } else if (e.t === "button") {
     node.classList.add("dlg-btn");
     node.type = "button";

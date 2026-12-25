@@ -19,19 +19,23 @@
 /// gump-local pixels, straight off the wire.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GumpElement {
-    /// A resizable background panel (`resizepic`).
+    /// A resizable background panel (`resizepic`). `graphic` is the first of
+    /// nine gump arts: corners, edges and middle, row by row.
     Background {
         x: i64,
         y: i64,
         w: i64,
         h: i64,
+        graphic: i64,
         page: i64,
     },
-    /// Decorative art (`gumppic`); `graphic` is the gump art id.
+    /// Decorative art (`gumppic`); `graphic` is the gump art id, `hue` its hue
+    /// as drawn (0 = none).
     Image {
         x: i64,
         y: i64,
         graphic: i64,
+        hue: i64,
         page: i64,
     },
     /// A clickable button (`button`). `graphic` is the up-state gump art id;
@@ -50,11 +54,12 @@ pub enum GumpElement {
     /// A line of plain text (`text`/`croppedtext`), already resolved from the
     /// gump's own local text table (an index into the packet's string list —
     /// distinct from a Cliloc table). `w` is the wrap width for `croppedtext`,
-    /// `None` for an unbounded `text`.
+    /// `None` for an unbounded `text`. `hue` is the hue as drawn.
     Text {
         x: i64,
         y: i64,
         w: Option<i64>,
+        hue: i64,
         s: String,
         page: i64,
     },
@@ -261,14 +266,29 @@ pub fn parse(layout: &str, text: &[String]) -> GumpLayout {
                 let (x, y, w, h) = (num(1), num(2), num(4), num(5));
                 win_w = win_w.max(x + w);
                 win_h = win_h.max(y + h);
-                elements.push(GumpElement::Background { x, y, w, h, page });
+                elements.push(GumpElement::Background {
+                    x,
+                    y,
+                    w,
+                    h,
+                    graphic: num(3),
+                    page,
+                });
             }
             // gumppic x y gumpId [hue=…] — decorative art.
             "gumppic" => {
+                // One more than the wire says, and the first two mean "none"
+                // (ClassicUO `GumpPic.TransformHue`).
+                let hue = toks
+                    .iter()
+                    .find_map(|t| t.strip_prefix("hue="))
+                    .and_then(|h| h.parse::<i64>().ok())
+                    .map_or(0, |h| h + 1);
                 elements.push(GumpElement::Image {
                     x: num(1),
                     y: num(2),
                     graphic: num(3),
+                    hue: if hue <= 2 { 0 } else { hue },
                     page,
                 });
             }
@@ -294,6 +314,7 @@ pub fn parse(layout: &str, text: &[String]) -> GumpLayout {
                     x,
                     y,
                     w: None,
+                    hue: num(3) + 1,
                     s: get_text(4),
                     page,
                 });
@@ -307,6 +328,7 @@ pub fn parse(layout: &str, text: &[String]) -> GumpLayout {
                     x,
                     y,
                     w: Some(w),
+                    hue: num(5) + 1,
                     s: get_text(6),
                     page,
                 });
@@ -674,6 +696,29 @@ mod tests {
 #[cfg(test)]
 mod grammar_tests {
     use super::*;
+
+    #[test]
+    fn keeps_the_art_and_hues_a_dialog_is_drawn_with() {
+        let g = parse(
+            "{ resizepic 0 0 5054 530 417 }{ gumppic 100 10 2200 }{ gumppic 1 1 57 hue=1152 }\
+             { gumppic 1 1 57 hue=0 }{ text 5 5 0 0 }{ croppedtext 5 5 90 20 1152 0 }",
+            &["hi".into()],
+        );
+        let seen: Vec<_> = g
+            .elements
+            .iter()
+            .map(|e| match e {
+                GumpElement::Background { graphic, .. } => (*graphic, 0),
+                GumpElement::Image { graphic, hue, .. } => (*graphic, *hue),
+                GumpElement::Text { hue, .. } => (0, *hue),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            [(5054, 0), (2200, 0), (57, 1153), (57, 0), (0, 1), (0, 1153)]
+        );
+    }
 
     #[test]
     fn localized_arguments_stay_apart() {

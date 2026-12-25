@@ -772,3 +772,23 @@ turned up:
 
 Not checked: other crafts than tinkering, pet orders beyond "follow me", the
 context menu (this shard's era has none), and a party member far away.
+
+## Server dialogs, pets, house and boat (2026-12-25)
+
+On a live local shard: a pet told to stay, follow, attack and go free; tailoring,
+cartography and inscription menus; a runebook; a house previewed, placed, entered and
+looked up at its sign; a boat launched from the docks; a party member far away. What
+this turned up:
+
+- Server dialogs were drawn without their pictures, on plain boxes, in our own text
+  colors. A runebook was words in the air. They now use the server's panels
+  (`resizepic`), pictures (`gumppic`, hued) and text colors, by ClassicUO's rules.
+  Text with none of that art behind it lies on our dark window and is still made
+  lighter where it would not show.
+- The first size a kind of dialog opened at was saved as if the player had chosen it,
+  and every later one was squeezed into it. Only a size set by dragging is kept.
+  Sizes saved before this are ignored for server dialogs; positions stay.
+- Empty strips left and above a dialog's first element are gone.
+- A party member out of sight became "Member". The last name heard is kept.
+
+Not checked: decorating and co-owners in a house, and item text entry in dialogs.

@@ -335,3 +335,11 @@ test("a party invitation says who it is from", () => {
   ctx.run(`scene.party.invite = 7; refreshParty();`);
   ok(html().includes("A party invitation is pending."), "somebody out of sight");
 });
+
+test("a party member keeps their name when they walk out of sight", () => {
+  const ctx = ovCtx();
+  const show = (members) => { ctx.set("__m", members); return ctx.run(`scene.party = { leader: 5, invite: 0, members: __m }; partyOn = true; refreshParty(); document.getElementById("pt-list").textContent`); };
+  ok(show([{ serial: 5, name: "Opal", hits: 25, hitsMax: 25 }]).includes("Opal"));
+  ok(show([{ serial: 5, name: "", hits: 0, hitsMax: 0 }]).includes("Opal"));
+  ok(show([{ serial: 6, name: "", hits: 0, hitsMax: 0 }]).includes("Member"), "never seen");
+});

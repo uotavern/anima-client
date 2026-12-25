@@ -103,7 +103,7 @@ function hueHex(hue) {
     fetch(`hue/${id}.json`).then((r) => r.json())
       .then((j) => {
         hueHexCache.set(id, j.rgb);
-        renderEquipTip(); applyHueSwatches(); applyWizHueSwatches();
+        renderEquipTip(); applyHueSwatches(); applyWizHueSwatches(); repaintGumps();
         // The journal paints each line with the server's hue, but its render is
         // signature-gated and this table resolves one hue at a time, well after
         // the line was drawn. Without this the line keeps the per-type fallback

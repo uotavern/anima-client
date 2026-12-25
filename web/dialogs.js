@@ -332,9 +332,16 @@ async function bindCharacterGeometry(nextScene) {
 function restoreWinSize(el) {
   const defaults = windowDefaultSizes.get(el);
   if (!defaults) return;
-  const saved = readWindowGeometry()[winKey(el)];
-  defaults.body.style.width = saved?.w ? saved.w + "px" : defaults.width;
-  defaults.body.style.height = saved?.h ? saved.h + "px" : defaults.height;
+  let saved = readWindowGeometry()[winKey(el)];
+  // Server dialogs used to keep the size of whatever they first showed.
+  if (saved && !saved.sized && el.classList.contains("dialog-win")) saved = null;
+  setWinSize(defaults.body, saved?.w ? saved.w + "px" : defaults.width, saved?.h ? saved.h + "px" : defaults.height);
+}
+// A size we gave the window, as opposed to one the player dragged it to.
+function setWinSize(body, width, height) {
+  body.style.width = width;
+  body.style.height = height;
+  body._given = width + "/" + height;
 }
 let winGeom = readWindowGeometry();
 function saveWinGeom(key, g) {
@@ -475,7 +482,10 @@ function makeWindowFrame({
     // hang this on — the same reason the journal watches itself this way.
     if (typeof ResizeObserver !== "undefined") {
       new ResizeObserver(() => {
-        if (body.offsetWidth > 0) saveWinGeom(key, { w: body.offsetWidth, h: body.offsetHeight });
+        // The browser writes a drag into the inline size. Anything else is the
+        // content, and must not become the size of the next one of this kind.
+        if (body.offsetWidth > 0 && body._given !== body.style.width + "/" + body.style.height)
+          saveWinGeom(key, { w: body.offsetWidth, h: body.offsetHeight, sized: 1 });
       }).observe(body);
     }
   }
