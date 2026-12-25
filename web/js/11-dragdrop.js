@@ -82,6 +82,9 @@ function alphaMaskFor(img) {
 // pixels of answers true, so an undecodable icon behaves exactly as it did
 // before rather than becoming unclickable.
 function cellOpaqueAt(cell, clientX, clientY) {
+  // Grid cells never overlap, so the whole cell is the item. Testing pixels
+  // there left thin icons (pearls, daggers, bandages) dead at their centre.
+  if (cell.closest(".cont-grid")) return true;
   const img = cell.querySelector && cell.querySelector("img");
   if (!img) return true;
   const m = alphaMaskFor(img);
@@ -197,13 +200,48 @@ function dropPointIn(box, clientX, clientY) {
   const r = box.getBoundingClientRect();
   const { w, h } = heldArtSize();
   const bw = box.clientWidth, bh = box.clientHeight;
-  let x = Math.round(clientX - r.left) - (w >> 1);
-  let y = Math.round(clientY - r.top) - (h >> 1);
+  // A scaled bag body is zoomed: the rect is screen pixels, the stored position
+  // is art pixels. Sending screen pixels put a drop 67px off at 150%.
+  const kx = (box.offsetWidth && r.width / box.offsetWidth) || 1;
+  const ky = (box.offsetHeight && r.height / box.offsetHeight) || 1;
+  let x = Math.round((clientX - r.left) / kx) - (w >> 1);
+  let y = Math.round((clientY - r.top) / ky) - (h >> 1);
   if (x + w > bw) x = bw - w;
   if (y + h > bh) y = bh - h;
   if (x < 0) x = 0;
   if (y < 0) y = 0;
   return { x, y };
+}
+// Coin art changes with the stack size, so compare the family, not the picture.
+function stackFamily(g) {
+  return g >= 0x0eed && g <= 0x0eef ? 0x0eed : g;
+}
+// The item under the cursor that should receive the held one: a nested bag, a
+// spellbook, or a stack of the same thing (ContainerGump.cs:285-325).
+function dropReceiverAt(clientX, clientY, el) {
+  const cell = contItemAt(clientX, clientY, el);
+  const serial = cell && cell.dataset ? Number(cell.dataset.serial) >>> 0 : 0;
+  // Until the next poll the lifted item's own cell is still on screen.
+  if (!serial || serial === cursorItem.serial) return 0;
+  const it = ((scene && scene.contItems) || []).find((i) => (i.serial >>> 0) === serial);
+  if (!it) return 0;
+  const same = it.st && stackFamily(it.g | 0) === stackFamily(cursorItem.g)
+    && (it.hue | 0) === cursorItem.hue;
+  return it.c || isSpellbook(it.g) || same ? serial : 0;
+}
+// A grid cell's screen position means nothing to the server, which stores
+// whatever it is sent: a drop low in a tall grid used to land below the bag's
+// art and vanish from the original view. Keep the item's own spot when it never
+// left the bag; otherwise let the server choose one (0xFFFF/0xFFFF).
+function gridDropPoint(target) {
+  const src = cursorItem.src;
+  if (!src || src.cont !== target) return { x: 65535, y: 65535 };
+  if (cursorItem.amount >= src.amount) return { x: src.x, y: src.y };
+  // Part of a stack: the server's own placement would merge it straight back.
+  // Step toward the middle of the art so both piles stay visible.
+  const gump = ((scene && scene.contGumps) || {})[String(target)] | 0;
+  const middle = (gumpArtSize.get(gump) || 176) / 2;
+  return { x: src.x + (src.x < middle ? 12 : -12), y: src.y };
 }
 function sendPlacement(command, serial) {
   pendingPlacements.push(serial >>> 0);
@@ -265,8 +303,14 @@ function placeCursorItem(clientX, clientY) {
     // clamp to a flat 150x120: fine while the body was a uniform grid, wrong
     // the moment the art defines the space, since a real bag is both a
     // different size and offset by its own chrome.
+    const receiver = dropReceiverAt(clientX, clientY, el);
+    if (receiver) {
+      sendPlacement("drop:" + serial + ":65535:65535:0:" + receiver, serial);
+      return true;
+    }
     const cbody = contWin.querySelector(".gump-body") || contWin;
-    const { x: gx, y: gy } = dropPointIn(cbody, clientX, clientY);
+    const { x: gx, y: gy } = cbody.classList.contains("cont-grid")
+      ? gridDropPoint(tgt) : dropPointIn(cbody, clientX, clientY);
     sendPlacement("drop:" + serial + ":" + gx + ":" + gy + ":0:" + tgt, serial);
     return true;
   }

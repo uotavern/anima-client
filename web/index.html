@@ -903,6 +903,14 @@
          so the title-bar ✕ is redundant chrome — hiding it also removes the
          awkward gap it left in the narrow grid title bar. */
       .container-win .gump-close { display: none; }
+      .cont-view {
+        display: block; margin: 4px auto; padding: 4px 12px; min-height: 26px;
+        border: 1px solid #536478; border-radius: 6px; background: #151c25;
+        color: #c4dcff; font: 600 12px system-ui, sans-serif; cursor: pointer;
+      }
+      .cont-view:hover { background: #273b53; }
+      .cont-view:focus-visible { outline: 2px solid #a5cdff; outline-offset: 2px; }
+      .cont-view[hidden], .cont-iconized .cont-view { display: none; }
       /* The container icon in the GRID-mode title bar (pouch vs box) — a proper
          header glyph, sized up from a thumbnail so the type reads at a glance. */
       .container-win .cont-title-icon {
@@ -913,6 +921,44 @@
          title label shrinks and ellipsises instead. */
       .container-win .gump-title > span {
         flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .cont-search:not([hidden]) {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 8px 0;
+      }
+      .cont-search input[type="search"] {
+        flex: 1; min-width: 0; padding: 5px 6px; border: 1px solid #536478;
+        border-radius: 5px; background: #101720; color: #e5edf7; font-size: 12px;
+      }
+      .cont-search input:focus-visible { outline: 2px solid #a5cdff; }
+      .cont-search input::placeholder { color: #a6b3c5; }
+      .cont-search output { color: #c4dcff; font: 12px system-ui; font-variant-numeric: tabular-nums; }
+      .cont-total {
+        flex: 0 0 100%; text-align: right; color: #c4dcff;
+        font: 12px system-ui; font-variant-numeric: tabular-nums;
+      }
+      .cont-tools {
+        flex: 0 0 100%; display: flex; align-items: center; justify-content: space-between;
+        color: #c4dcff; font: 12px system-ui, sans-serif;
+      }
+      .cont-tools label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+      .cont-tools input { margin: 0; accent-color: #a5cdff; }
+      .cont-order {
+        background: #101720; color: #e5edf7; border: 1px solid #536478;
+        border-radius: 5px; padding: 3px 5px; font: inherit;
+      }
+      .cont-order:focus-visible { outline: 2px solid #a5cdff; }
+      .cont-category {
+        flex: 0 0 100%; margin: 4px 0 1px; color: #a5cdff; font: 600 12px system-ui;
+      }
+      .cont-grid .cont-named:not([hidden]) {
+        flex: 0 0 100%; box-sizing: border-box; min-width: 0; display: flex;
+        align-items: center; gap: 6px; height: 42px; padding: 2px 6px 2px 2px;
+      }
+      .cont-named .cont-icon { width: 36px; height: 36px; flex: none; }
+      .cont-named .cont-amt { right: auto; left: 3px; }
+      .cont-name {
+        min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        color: #e5edf7; font: 12px system-ui, sans-serif; user-select: none;
       }
       .cont-grid { display: flex; flex-wrap: wrap; gap: 4px; max-height: 320px; overflow-y: auto; padding: 8px; }
       /* Authentic layout: the container's own gump art with items at the

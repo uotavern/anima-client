@@ -35,6 +35,37 @@ has focused on ServUO. Shards with custom protocols or assets may need additiona
 compatibility work. Confirm that your shard permits this client; use automation
 only where the shard permits it.
 
+## Find an item in a bag
+
+Choose **Grid** under an open bag to separate overlapping items. Type part of a
+name or an exact graphic ID (decimal or hexadecimal, such as `0x0F51`) in the
+search field. The count shows matching stacks out of the total in this bag.
+Names can take a moment to load. Press **Esc** in the field to clear it and
+return to game controls. **Original** restores the server layout without moving
+any items. Closing the bag resets the search. Search is unavailable in the
+one-click loot view.
+
+Turn on **Names** for labeled rows. Unnamed items show their hexadecimal
+graphic ID. Choose **By type** to group common items such as potions, reagents
+and weapons, **By name** for alphabetical order, or **Largest first** for descending
+stack size. When a visible stack contains multiple items, the total under
+the controls counts individual items in the current results. Types depend on item
+graphics and the container flag, so custom items may appear under **Other**
+or share a category with a standard item. **Server order** clears sorting.
+These choices never rearrange items on the server.
+
+Drag an item onto a nested bag to put it inside, or onto a matching stack to
+merge them; this works in both views. Dropping an item elsewhere in the same
+grid leaves it where it was. To choose an exact position, use **Original**.
+
+The client remembers **Grid** or **Original**, **Names**, and the sort order
+for the last 128 bags you customized, keyed by launcher endpoint, character
+and bag. Search text clears on close. One-click loot, corpse windows, replays
+and automatic grid fallback after an image error do not save a layout.
+The global **Grid container view** option takes precedence while enabled.
+To reset one bag, turn off **Names**, choose **Server order**, then select
+**Original** if available.
+
 ## If something goes wrong
 
 | Symptom | Check |

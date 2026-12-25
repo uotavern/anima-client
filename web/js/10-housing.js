@@ -642,7 +642,11 @@ function applyContainerMinimized(win, gump) {
   const bg = win.body.querySelector(".cont-bg");
   if (!bg) return;
   bg.src = `gump/${spec.icon}.png`;
-  bg.onload = () => { gumpArtSize.set(spec.icon, bg.naturalWidth); sizeTo(bg.naturalWidth); };
+  bg.onload = () => {
+    if (bg.parentNode !== win.body) return;
+    gumpArtSize.set(spec.icon, bg.naturalWidth);
+    sizeTo(bg.naturalWidth);
+  };
 }
 function attachContainerMinimizer(win, gump) {
   const spec = CONTAINER_ICONIZE[gump];
@@ -747,6 +751,187 @@ function autoOpenCorpses(s) {
   }
 }
 
+// The scene exposes a container flag and graphics, not a shard-specific class.
+const BAG_REAGENTS = new Set([0xf7a, 0xf7b, 0xf84, 0xf85, 0xf86, 0xf88, 0xf8c, 0xf8d]);
+function containerCategory(it) {
+  const g = it.g;
+  if (it.c) return "Containers";
+  if (g >= 0x0eed && g <= 0x0eef) return "Gold";
+  if (g === BANDAGE_GRAPHIC) return "Bandages";
+  if (g >= 0x0f06 && g <= 0x0f0d) return "Potions";
+  if (BAG_REAGENTS.has(g)) return "Reagents";
+  if (isSpellbook(g)) return "Spellbooks";
+  if (WEAPON_ABILITIES[g]) return "Weapons";
+  return "Other";
+}
+
+// A corpse carries its body graphic in the amount field.
+function containerQuantity(it) {
+  return Number(it.g) === CORPSE_GRAPHIC ? 1 : Math.max(1, it.amount | 0);
+}
+
+function containerItemName(it) {
+  // ServUO's 1050039 includes the stack size. Only strip an exact count
+  // prefix on a stack. The tile-name fallback needs no quantity prefix either.
+  const label = oplName(it.serial);
+  const amount = containerQuantity(it);
+  if (label && amount > 1 && label.startsWith(amount + " ")) {
+    return label.slice(String(amount).length).trim() || label;
+  }
+  return label || itemPlateName({ serial: it.serial, g: it.g });
+}
+
+function containerRows(items, search) {
+  const order = search.bar.hidden ? "server" : search.order.value;
+  const names = !search.bar.hidden && search.names.checked;
+  const rows = items.map(it => ({
+    it, category: order === "type" ? containerCategory(it) : "",
+    name: names || order === "name" ? containerItemName(it) : "",
+  }));
+  if (order === "type") {
+    // Stable within each section. Unrecognized graphics come last.
+    rows.sort((a, b) => (a.category === "Other") - (b.category === "Other")
+      || a.category.localeCompare(b.category));
+  } else if (order === "amount") {
+    rows.sort((a, b) => containerQuantity(b.it) - containerQuantity(a.it));
+  } else if (order === "name") {
+    const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+    rows.sort((a, b) => !a.name - !b.name || collator.compare(a.name, b.name));
+  }
+  return rows;
+}
+
+// Bound the list even when the player opens many different containers.
+// Only explicit changes update recency; opening or polling a bag never writes.
+const BAG_PREF_KEY = "anima.bagViews";
+const BAG_PREF_LIMIT = 128;
+preferenceStorage.json(BAG_PREF_KEY, v => prefArray(v, row =>
+  prefObject(row) && prefInteger(row.world, 0, 0xffffffff)
+  && prefInteger(row.player, 1, 0xffffffff) && prefInteger(row.bag, 1, 0xffffffff)
+  && typeof row.grid === "boolean" && typeof row.names === "boolean"
+  && ["server", "type", "name", "amount"].includes(row.order), BAG_PREF_LIMIT));
+
+function bagWorldId() {
+  // Keep literal launcher addresses out of preference exports. This is a
+  // non-security routing key; account and password fields are never read.
+  const host = launcherValue("lg-host").toLowerCase().replace(/^\[|\]$/g, "");
+  const endpoint = JSON.stringify([host, Number(launcherValue("lg-port")), Number(launcherValue("lg-shard"))]);
+  let id = 2166136261;
+  for (const c of endpoint) id = Math.imul(id ^ c.charCodeAt(0), 16777619);
+  return id >>> 0;
+}
+
+function sameBag(a, b) {
+  return a.world === b.world && a.player === b.player && a.bag === b.bag;
+}
+
+function restoreBagView(win, serial, gump) {
+  const player = scene?.player?.serial >>> 0;
+  if (REPLAY_MODE || !player || !serial || gump === CORPSE_GUMP || win.bagKey) return;
+  win.bagKey = { world: bagWorldId(), player, bag: serial };
+  const rows = JSON.parse(preferenceStorage.getItem(BAG_PREF_KEY) || "[]");
+  const saved = rows.find(row => sameBag(row, win.bagKey));
+  if (!saved) return;
+  win.gridView = saved.grid;
+  win.search.names.checked = saved.names;
+  win.search.order.value = saved.order;
+}
+
+function saveBagView(win) {
+  if (!win.bagKey || isCorpseContainer(win.bagKey.bag)) return;
+  const rows = JSON.parse(preferenceStorage.getItem(BAG_PREF_KEY) || "[]")
+    .filter(row => !sameBag(row, win.bagKey));
+  const names = win.search.names.checked, order = win.search.order.value;
+  if (win.gridView || names || order !== "server") {
+    rows.push({ ...win.bagKey, grid: win.gridView, names, order });
+  }
+  preferenceStorage.setItem(BAG_PREF_KEY, JSON.stringify(rows.slice(-BAG_PREF_LIMIT)));
+}
+
+// The search field lives outside the body so polling cannot interrupt typing.
+function addContainerSearch(win, serial) {
+  const bar = document.createElement("div");
+  bar.className = "cont-search";
+  bar.hidden = true;
+  const input = document.createElement("input");
+  input.type = "search";
+  input.placeholder = "Name or graphic ID";
+  input.setAttribute("aria-label", "Search this container by name or graphic ID");
+  const count = document.createElement("output");
+  count.setAttribute("aria-label", "Matching items");
+  bar.appendChild(input);
+  bar.appendChild(count);
+  win.el.insertBefore(bar, win.body);
+  const empty = document.createElement("div");
+  empty.className = "cont-empty";
+  empty.textContent = "No matching items";
+  const tools = document.createElement("div");
+  tools.className = "cont-tools";
+  tools.innerHTML = '<label><input type="checkbox" class="cont-names"> Names</label>'
+    + '<select class="cont-order" aria-label="Item order">'
+    + '<option value="server">Server order</option><option value="type">By type</option>'
+    + '<option value="name">By name</option><option value="amount">Largest first</option></select>';
+  const names = tools.querySelector(".cont-names");
+  const order = tools.querySelector(".cont-order");
+  order.value = "server";
+  bar.appendChild(tools);
+  const total = document.createElement("span");
+  total.className = "cont-total";
+  total.title = "Total quantity of visible items";
+  bar.appendChild(total);
+  win.search = { bar, input, count, empty, names, order, total };
+  for (const control of [names, order]) {
+    control.addEventListener("change", () => {
+      saveBagView(win);
+      win.body.scrollTop = 0;
+      refreshContainer(serial);
+    });
+  }
+  input.addEventListener("input", () => {
+    win.body.scrollTop = 0;
+    filterContainer(win);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    input.value = "";
+    filterContainer(win);
+    input.blur();
+  });
+}
+
+function filterContainer(win) {
+  const { bar, input, count, empty, total } = win.search;
+  if (bar.hidden) return;
+  const query = input.value.trim().toLowerCase();
+  const graphic = /^(?:0x[0-9a-f]+|[0-9]+)$/.test(query) ? Number(query) : null;
+  const cells = win.body.querySelectorAll(".cont-item");
+  const visible = new Set();
+  let matches = 0, quantity = 0;
+  for (const cell of cells) {
+    const g = Number(cell.dataset.g);
+    // Reuse the nameplate cache and its per-graphic in-flight guard. No OPL
+    // requests to the shard.
+    const hit = graphic !== null ? g === graphic
+      : !query || containerItemName(cell.dataset).toLowerCase().includes(query);
+    cell.hidden = !hit;
+    if (hit) {
+      matches++;
+      quantity += containerQuantity(cell.dataset);
+      if (cell.dataset.category) visible.add(cell.dataset.category);
+    }
+  }
+  for (const heading of win.body.querySelectorAll(".cont-category")) {
+    heading.hidden = !visible.has(heading.textContent);
+  }
+  count.textContent = matches + "/" + cells.length;
+  total.hidden = quantity === matches;
+  total.textContent = quantity + " items";
+  if (cells.length && !matches) win.body.appendChild(empty);
+  else empty.remove();
+}
+
 function openContainer(serial) {
   serial = serial >>> 0;
   const existing = dialogWindow("containers", serial);
@@ -781,7 +966,20 @@ function openContainer(serial) {
     w._sig = null;
     refreshContainer(serial);
   });
-  dialogWindows("containers").set(serial, { el, body, label, _sig: null });
+  // Keep the control outside the drag surface and the body rebuilt on each poll.
+  const view = document.createElement("button");
+  view.type = "button";
+  view.className = "cont-view";
+  el.appendChild(view);
+  const win = { el, body, label, view, gridView: false, _sig: null };
+  addContainerSearch(win, serial);
+  view.addEventListener("click", () => {
+    win.gridView = !win.gridView && !win.artFailed;
+    win.artFailed = false;
+    saveBagView(win);
+    refreshContainer(serial);
+  });
+  dialogWindows("containers").set(serial, win);
   refreshContainer(serial);
 }
 // Re-draw every OPEN container window. The container-view toggles change how an
@@ -823,12 +1021,17 @@ function containerSignature(scene, serial) {
   const gid = g === undefined ? "?" : g | 0;
   const info = (scene && scene.contInfo && scene.contInfo[String(serial)]) || {};
   const head = `${gid}:${info.g | 0}:${info.name || ""}:${settings.gridContainers ? 1 : 0}:${settings.gridLoot ? 1 : 0}:${settings.containerScale | 0}`;
+  // A name can arrive after the user starts searching, with no item movement.
+  const search = dialogWindow("containers", serial)?.search;
+  const needsNames = search && !search.bar.hidden
+    && (search.input.value.trim() || search.names.checked || search.order.value === "name");
   return head + "|" + ((scene && scene.contItems) || [])
     .filter((it) => (it.cont >>> 0) === serial)
     // `hue` belongs here for the same reason the amount does: a dye changes the
     // icon's art request without touching serial/graphic/amount, and a signature
     // that missed it would leave the grid showing the item's old colour.
-    .map((it) => `${it.serial >>> 0}:${it.g}:${it.amount | 0}:${it.hue | 0}`).join(",");
+    .map((it) => `${it.serial >>> 0}:${it.g}:${it.amount | 0}:${it.hue | 0}:${it.x | 0}:${it.y | 0}`
+      + ":" + (it.c | 0) + (needsNames ? ":" + (scene.opl?.[it.serial]?.[0] || staticNameCache.get(it.g) || "") : "")).join(",");
 }
 function refreshContainer(serial) {
   serial = serial >>> 0;
@@ -908,7 +1111,15 @@ function refreshContainer(serial) {
   const loot = settings.gridLoot && isCorpseContainer(serial);
   // `gridContainers` forces the titled grid for EVERY container (the owner's
   // customized view); authentic is the traditional gump otherwise.
-  const authentic = gump > 0 && !loot && !settings.gridContainers;
+  const canShowArt = gump > 0 && !loot && !settings.gridContainers;
+  if (gumpKnown) restoreBagView(win, serial, gump);
+  const authentic = canShowArt && !win.gridView && !win.artFailed;
+  // Never hide part of a corpse under the Loot all button.
+  win.search.bar.hidden = authentic || loot || (!gumpKnown && !settings.gridContainers);
+  win.view.hidden = !canShowArt;
+  win.view.textContent = authentic ? "Grid" : "Original";
+  win.view.title = authentic ? "Show items in a grid" : "Restore original layout";
+  win.view.setAttribute("aria-label", win.view.textContent + " — " + (cname || "Container"));
   if (!authentic || !CONTAINER_ICONIZE[gump]) {
     win.minimized = false;
     win.el.classList.remove("cont-iconized");
@@ -979,15 +1190,16 @@ function refreshContainer(serial) {
     const scale = containerScaleFor(gump);
     const sizeTo = win.minimized ? null : sizeContainerToGump(win, gump, scale);
     body.style.zoom = scale !== 1 ? String(scale) : "";
-    bg.onload = () => { gumpArtSize.set(gump, bg.naturalWidth); if (sizeTo && !win.minimized) sizeTo(bg.naturalWidth); };
-    // A gump we cannot fetch must not leave an empty window: fall back to the
-    // grid rather than to nothing, and drop the authentic sizing with it.
+    bg.onload = () => {
+      if (bg.parentNode !== body) return;
+      gumpArtSize.set(gump, bg.naturalWidth);
+      if (sizeTo && !win.minimized) sizeTo(bg.naturalWidth);
+    };
+    // Rebuild cells too: switching CSS classes leaves absolute coordinates behind.
     bg.onerror = () => {
-      bg.remove();
-      body.classList.remove("cont-art");
-      body.classList.add("cont-grid");
-      win.el.classList.remove("cont-authentic");
-      win.el.style.width = ""; body.style.width = ""; body.style.zoom = "";
+      if (bg.parentNode !== body) return;
+      win.artFailed = true;
+      refreshContainer(serial);
     };
     body.appendChild(bg);
     // ClassicUO corpse gump: blinking eye overlay (gump 0x45/0x46, 750ms).
@@ -1006,13 +1218,23 @@ function refreshContainer(serial) {
     win.el.style.width = ""; body.style.width = ""; body.style.zoom = "";
   }
   if (!items.length) {
+    filterContainer(win);
     if (!authentic) body.innerHTML = '<div class="cont-empty">(empty)</div>';
     return;
   }
-  for (const it of items) {
+  let section = "";
+  for (const { it, category, name } of containerRows(items, win.search)) {
+    if (category !== section) {
+      section = category;
+      const heading = document.createElement("div");
+      heading.className = "cont-category";
+      heading.textContent = category;
+      body.appendChild(heading);
+    }
     const itemSerial = it.serial >>> 0;
     const cell = document.createElement("div");
     cell.className = "cont-item";
+    if (category) cell.dataset.category = category;
     cell.draggable = false;                // pointer-drag (held-on-cursor), not native HTML5 drag
     cell.dataset.serial = itemSerial;
     cell.dataset.g = it.g;
@@ -1024,18 +1246,28 @@ function refreshContainer(serial) {
       // value would place a negative x off at 65000-odd instead.
       const sx = (it.x << 16) >> 16, sy = (it.y << 16) >> 16;
       cell.style.position = "absolute";
-      cell.style.left = sx + "px";
-      cell.style.top = sy + "px";
+      // The server accepts positions outside the art. Keep a grabbable corner of
+      // such an item inside the bag instead of clipping it away entirely.
+      cell.style.left = `min(${sx}px, 100% - 20px)`;
+      cell.style.top = `min(${sy}px, 100% - 20px)`;
     }
     const img = document.createElement("img");
     img.className = "cont-icon"; img.src = `art/static/${stackGraphic(it.g, it.amount | 0)}.png${hueQuery(it.hue)}`;
     img.draggable = false;                  // let the cell own the drag
     img.onerror = () => { img.style.visibility = "hidden"; };
     cell.appendChild(img);
-    if ((it.amount | 0) > 1) {
+    if (containerQuantity(it) > 1) {
       const a = document.createElement("span");
       a.className = "cont-amt"; a.textContent = it.amount;
       cell.appendChild(a);
+    }
+    if (!win.search.bar.hidden && win.search.names.checked) {
+      cell.classList.add("cont-named");
+      const label = document.createElement("span");
+      label.className = "cont-name";
+      label.textContent = name || "0x" + it.g.toString(16).toUpperCase().padStart(4, "0");
+      label.title = label.textContent;
+      cell.appendChild(label);
     }
     if (loot) {
       // Single click takes it. Safe to add alongside the drag machinery below:
@@ -1060,6 +1292,7 @@ function refreshContainer(serial) {
     });
     body.appendChild(cell);
   }
+  filterContainer(win);
 }
 registerDialog({
   id: "containers",

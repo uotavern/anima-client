@@ -3,15 +3,15 @@
 //
 // The authentic mode draws ServUO's own gump art and puts each item at the (x, y)
 // the server stored for it; the grid mode is a titled list with click-to-loot.
-// Which one you get is decided by four inputs at once — the 0x24 gump id, whether
-// this container is a corpse, and two Options toggles — plus a fifth state that
+// The 0x24 gump id, corpse status, two Options toggles and the saved bag view
+// decide which one you get. A pending open has its own state that
 // is neither: "0x24 has not named this container YET", which must look like
 // nothing at all rather than flashing a grid and swapping a poll later.
 const { newContext } = require("./harness.js");
 const { test, ok, eq, ne, deepEq } = require("./run.js");
 
-function contCtx() {
-  const ctx = newContext();
+function contCtx(options) {
+  const ctx = newContext(options);
   ctx.mountPage();
   ctx.loadAll();
   const sent = [];
@@ -67,7 +67,7 @@ test("a named gump draws the real bag art and places items at the server's own c
   eq(win.body.classList.contains("cont-art"), true, "the body IS the gump art");
   eq(win.body.querySelector(".cont-bg").src, "gump/60.png", "…fetched by 0x24's gump id");
   eq(cells(ctx).length, 1, "one item");
-  deepEq([cells(ctx)[0].style.left, cells(ctx)[0].style.top], ["40px", "70px"],
+  deepEq([cells(ctx)[0].style.left, cells(ctx)[0].style.top], ["min(40px, 100% - 20px)", "min(70px, 100% - 20px)"],
          "at the (x, y) 0x3C carried, raw — the gump's own pixel space");
   eq(cells(ctx)[0].style.position, "absolute", "absolutely placed, not flowed");
 });
@@ -79,7 +79,7 @@ test("an item's x is SIGNED — ClassicUO's `(short)item.X`", () => {
     items: [{ serial: 0x201, g: 0x0F3F, amount: 1, x: 0xFFFB, y: 0xFFF8, hue: 0 }],
   });
   ctx.run(`openContainer(${BAG})`);
-  deepEq([cells(ctx)[0].style.left, cells(ctx)[0].style.top], ["-5px", "-8px"], "-5, -8");
+  deepEq([cells(ctx)[0].style.left, cells(ctx)[0].style.top], ["min(-5px, 100% - 20px)", "min(-8px, 100% - 20px)"], "-5, -8");
 });
 
 test("the grid toggle overrides the art for EVERY container, and titles it", () => {
@@ -164,6 +164,8 @@ test("the signature carries everything that changes the LOOK but not the items",
     ["the container scale", "settings.containerScale = 150;"],
     ["an item's hue", "scene.contItems[0].hue = 33;"],
     ["an item's amount", "scene.contItems[0].amount = 9;"],
+    ["an item moving horizontally", "scene.contItems[0].x = 50;"],
+    ["an item moving vertically", "scene.contItems[0].y = 50;"],
   ];
   for (const [why, mutate] of moved) {
     const c = world(contCtx(), { gump: 0x3C, contInfo: { g: 0x0E79, name: "a pouch" },
@@ -430,4 +432,312 @@ test("with no backpack there is nowhere to loot into, and it says so instead of 
   cells(ctx)[0].click();
   deepEq(ctx.sent, [], "no half-move — the lift alone would leave it on the cursor");
   ok(ctx.run("localJournal.some((l) => /No backpack/i.test(l.text))"), "and the journal says why");
+});
+
+test("spread overlapping items in one bag and restore the latest server positions", () => {
+  const ctx = world(contCtx(), { gump: 60, items: [
+    { serial: 1, g: 2, x: 40, y: 50 }, { serial: 2, g: 3, x: 40, y: 50 },
+  ] });
+  ctx.run(`scene.contGumps[42] = 60; openContainer(42); openContainer(${BAG})`);
+  const win = winOf(ctx), view = win.el.querySelector(".cont-view");
+  ok(view && !view.hidden, "the bag offers a grid");
+  view.click();
+  ok(win.body.classList.contains("cont-grid"));
+  ok(!cells(ctx)[0].style.position && !cells(ctx)[1].style.position);
+  ok(winOf(ctx, 42).body.classList.contains("cont-art"));
+  eq(ctx.run("settings.gridContainers"), false);
+  ctx.run("scene.contItems[1].x = 75; refreshOpenContainers()");
+  ok(win.body.classList.contains("cont-grid"));
+  view.click();
+  eq(cells(ctx)[1].style.left, "min(75px, 100% - 20px)");
+  deepEq(ctx.sent, [], "switching views never moves an item on the server");
+  view.click();
+  ctx.run(`closeContainer(${BAG}); openContainer(${BAG})`);
+  ok(winOf(ctx).body.classList.contains("cont-grid"), "explicit grid choice survives reopen");
+  winOf(ctx).view.click();
+  ctx.run(`closeContainer(${BAG}); openContainer(${BAG})`);
+  ok(winOf(ctx).body.classList.contains("cont-art"), "Original clears the override");
+});
+
+test("missing bag art rebuilds flowing cells and stale image callbacks cannot resize the grid", () => {
+  const ctx = world(contCtx(), { gump: 60, items: [{ serial: 1, g: 2, x: 40, y: 50 }] });
+  ctx.run(`openContainer(${BAG})`);
+  const win = winOf(ctx), old = win.body.querySelector(".cont-bg");
+  ctx.run("refreshOpenContainers()");
+  old.onerror();
+  ok(win.body.classList.contains("cont-art"));
+  win.body.querySelector(".cont-bg").onerror();
+  ok(win.body.classList.contains("cont-grid"));
+  ok(!cells(ctx)[0].style.position);
+  old.naturalWidth = 300;
+  old.onload();
+  eq(win.el.style.width, "");
+  win.el.querySelector(".cont-view").click();
+  ok(win.body.querySelector(".cont-bg"), "retry art");
+});
+
+test("pending, forced grid and loot views have no bag layout switch", () => {
+  for (const gump of [undefined, null, 9, 60]) {
+    const ctx = world(contCtx(), { gump });
+    if (gump === 60) ctx.run("settings.gridContainers = true");
+    ctx.run(`openContainer(${BAG})`);
+    ok(winOf(ctx).el.querySelector(".cont-view").hidden);
+  }
+});
+
+function searchBag(ctx, query) {
+  const input = winOf(ctx).el.querySelector(".cont-search input");
+  input.value = query;
+  input.dispatchEvent(ctx.event("input"));
+  return input;
+}
+
+test("bag search filters by name or graphic without changing items or other views", () => {
+  const ctx = world(contCtx(), { gump: 60, items: [
+    { serial: 1, g: 0xF51 }, { serial: 2, g: 1234 }, { serial: 3, g: 4444 },
+  ] });
+  ctx.run(`scene.opl = {1:["Silver Dagger"], 2:["치유 물약"]}; openContainer(${BAG})`);
+  const win = winOf(ctx), bar = win.el.querySelector(".cont-search");
+  ok(bar.hidden);
+  win.view.click();
+  ok(!bar.hidden);
+  const visible = () => Array.from(cells(ctx)).filter(c => !c.hidden).map(c => Number(c.dataset.serial));
+  const input = searchBag(ctx, "  DAGGer ");
+  deepEq(visible(), [1]);
+  eq(bar.querySelector("output").textContent, "1/3");
+  searchBag(ctx, "물약");
+  deepEq(visible(), [2]);
+  searchBag(ctx, "0x0f51");
+  deepEq(visible(), [1]);
+  searchBag(ctx, "0xf51");
+  deepEq(visible(), [1]);
+  searchBag(ctx, "4444");
+  deepEq(visible(), [3]);
+  searchBag(ctx, "nothing");
+  eq(win.body.querySelector(".cont-empty").textContent, "No matching items");
+  deepEq(visible(), []);
+  ctx.run("refreshOpenContainers()");
+  eq(win.el.querySelector(".cont-search input"), input);
+  deepEq(visible(), []);
+  win.view.click();
+  deepEq(visible(), [1, 2, 3]);
+  win.view.click();
+  input.dispatchEvent(ctx.event("keydown", { key: "Escape" }));
+  eq(input.value, "");
+  deepEq(visible(), [1, 2, 3]);
+  deepEq(ctx.sent, []);
+});
+
+test("search picks up late tile names and server renames without a burst of item requests", async () => {
+  const ctx = world(contCtx(), { gump: 60, items: [{serial: 1, g: 10}, {serial: 2, g: 10}] });
+  const urls = [];
+  ctx.setFetch(url => { urls.push(String(url)); return { name: "Potion" }; });
+  ctx.run(`settings.gridContainers = true; openContainer(${BAG})`);
+  eq(urls.length, 0);
+  searchBag(ctx, "potion");
+  const sync = () => ctx.run('syncDialogFamily(dialogFamily("containers"), scene)');
+  sync();
+  await ctx.flush();
+  sync();
+  deepEq(urls, ["tilename/10"]);
+  ok(cells(ctx).every(c => !c.hidden));
+  ctx.run('scene.opl = {1:["Elixir"]}');
+  sync();
+  ok(cells(ctx)[0].hidden);
+  ok(!cells(ctx)[1].hidden);
+});
+
+test("loot all never acts on a filtered grid", () => {
+  const ctx = world(contCtx(), { gump: 9, items: [{ serial: 1, g: 2 }] });
+  ctx.run(`openContainer(${BAG})`);
+  ok(winOf(ctx).el.querySelector(".cont-search").hidden);
+  ok(winOf(ctx).body.querySelector(".loot-all"));
+});
+
+function setBagOption(ctx, selector, value) {
+  const control = winOf(ctx).el.querySelector(selector);
+  if (control.type === "checkbox") control.checked = value;
+  else control.value = value;
+  control.dispatchEvent(ctx.event("change"));
+}
+
+test("grouping a grid hides empty headings and preserves the server order and coordinates", () => {
+  const ctx = world(contCtx(), { gump: 60, items: [
+    { serial: 1, g: 100, x: 30 }, { serial: 2, g: 0xf0c }, { serial: 3, g: 22, c: 1 },
+    { serial: 4, g: 0xf51 }, { serial: 5, g: 0xf07 },
+  ] });
+  ctx.run(`scene.opl = {2:["Heal"],5:["Cure"]}; openContainer(${BAG})`);
+  const win = winOf(ctx);
+  const ids = () => Array.from(cells(ctx), cell => Number(cell.dataset.serial));
+  const headings = () => Array.from(win.body.querySelectorAll(".cont-category")).filter(h => !h.hidden).map(h => h.textContent);
+  win.view.click();
+  setBagOption(ctx, ".cont-order", "type");
+  deepEq(headings(), ["Containers", "Potions", "Weapons", "Other"]);
+  deepEq(ids(), [3, 2, 5, 4, 1]);
+  searchBag(ctx, "heal");
+  deepEq(headings(), ["Potions"]);
+  searchBag(ctx, "");
+  win.view.click();
+  deepEq(ids(), [1, 2, 3, 4, 5]);
+  eq(cells(ctx)[0].style.left, "min(30px, 100% - 20px)");
+  deepEq(headings(), []);
+  win.view.click();
+  setBagOption(ctx, ".cont-order", "server");
+  deepEq(ids(), [1, 2, 3, 4, 5]);
+  deepEq(ctx.sent, []);
+});
+
+test("optional names handle missing and late data and sort literal labels safely", () => {
+  const ctx = world(contCtx(), { gump: 60, items: [
+    { serial: 1, g: 10 }, { serial: 2, g: 11 }, { serial: 3, g: 12 },
+  ] });
+  ctx.run(`settings.gridContainers = true; scene.opl = {1:["Zinc"],2:["Apple <img>"]};
+    staticNameCache.set(12, null); openContainer(${BAG})`);
+  const win = winOf(ctx);
+  const labels = () => Array.from(win.body.querySelectorAll(".cont-name"), el => el.textContent);
+  deepEq(labels(), []);
+  setBagOption(ctx, ".cont-names", true);
+  deepEq(labels(), ["Zinc", "Apple <img>", "0x000C"]);
+  eq(win.body.querySelectorAll("img").length, 3);
+  setBagOption(ctx, ".cont-order", "name");
+  deepEq(labels(), ["Apple <img>", "Zinc", "0x000C"]);
+  ctx.run('syncDialogFamily(dialogFamily("containers"), scene); scene.opl[3]=["Pear"]; syncDialogFamily(dialogFamily("containers"), scene)');
+  deepEq(labels(), ["Apple <img>", "Pear", "Zinc"]);
+  cells(ctx)[1].dispatchEvent(ctx.event("dblclick"));
+  deepEq(ctx.sent, ["use:3"]);
+});
+
+test("sorting names ignores stack counts but retains genuine numeric names", () => {
+  const ctx = world(contCtx(), { gump: 60, items: [
+    { serial: 1, g: 10, amount: 2, st: 1 }, { serial: 2, g: 11, amount: 120, st: 1 },
+    { serial: 3, g: 12, amount: 1 }, { serial: 4, g: 13, amount: 2, st: 1 },
+  ] });
+  ctx.run(`settings.gridContainers = true;
+    scene.opl = {1:["2 Zinc"], 3:["Bandage"], 4:["10 Copper"]};
+    staticNameCache.set(11, "Apple"); openContainer(${BAG})`);
+  setBagOption(ctx, ".cont-names", true);
+  setBagOption(ctx, ".cont-order", "name");
+  const rows = Array.from(cells(ctx));
+  deepEq(rows.map(c => c.querySelector(".cont-name").textContent), ["10 Copper", "Apple", "Bandage", "Zinc"]);
+  eq(rows[1].querySelector(".cont-amt").textContent, "120");
+  eq(rows[3].querySelector(".cont-amt").textContent, "2");
+});
+
+test("largest stacks first, with filtered totals and no corpse body ID counted as quantity", () => {
+  const ctx = world(contCtx(), { gump: 60, items: [
+    { serial: 1, g: 0x2006, amount: 400 }, { serial: 2, g: 2, amount: 3 },
+    { serial: 3, g: 2, amount: 25 }, { serial: 4, g: 4, amount: 25 },
+  ] });
+  ctx.run(`settings.gridContainers = true; openContainer(${BAG})`);
+  const win = winOf(ctx);
+  const ids = () => Array.from(cells(ctx), c => +c.dataset.serial);
+  const total = win.el.querySelector(".cont-total");
+  setBagOption(ctx, ".cont-order", "amount");
+  deepEq(ids(), [3, 4, 2, 1]);
+  eq(total.textContent, "54 items");
+  eq(cells(ctx)[3].querySelector(".cont-amt"), null);
+  searchBag(ctx, "2");
+  eq(total.textContent, "28 items");
+  ctx.run('scene.contItems[1].amount = 30; syncDialogFamily(dialogFamily("containers"), scene)');
+  eq(total.textContent, "55 items");
+  deepEq(ids(), [2, 3, 4, 1]);
+  searchBag(ctx, "999");
+  ok(total.hidden);
+  searchBag(ctx, "");
+  setBagOption(ctx, ".cont-order", "server");
+  deepEq(ids(), [1, 2, 3, 4]);
+  deepEq(ctx.sent, []);
+});
+
+test("bag preferences survive a renderer restart without saving search or login details", () => {
+  const ctx = world(contCtx(), { gump: 60 });
+  ctx.document.getElementById("lg-host").value = "private.example";
+  ctx.run(`openContainer(${BAG})`);
+  winOf(ctx).view.click();
+  setBagOption(ctx, ".cont-names", true);
+  setBagOption(ctx, ".cont-order", "amount");
+  searchBag(ctx, "private search");
+  const saved = ctx.localStorage.getItem("anima.preferences.v1");
+  ok(saved && !saved.includes("private"), "persist display options only");
+  const next = world(contCtx(), { gump: 60 });
+  next.localStorage.setItem("anima.preferences.v1", saved);
+  next.document.getElementById("lg-host").value = "PRIVATE.example";
+  next.run(`openContainer(${BAG})`);
+  const win = winOf(next);
+  ok(win.body.classList.contains("cont-grid"));
+  eq(win.search.names.checked, true);
+  eq(win.search.order.value, "amount");
+  eq(win.search.input.value, "");
+  next.run(`scene.contGumps[42]=60; openContainer(42)`);
+  ok(winOf(next, 42).body.classList.contains("cont-art"));
+  next.run(`closeContainer(${BAG}); scene.player.serial++; openContainer(${BAG})`);
+  ok(winOf(next).body.classList.contains("cont-art"));
+  next.document.getElementById("lg-shard").value = "1";
+  next.run(`closeContainer(${BAG}); scene.player.serial--; openContainer(${BAG})`);
+  ok(winOf(next).body.classList.contains("cont-art"));
+  deepEq(next.sent, []);
+});
+
+test("forced grid and missing art do not turn into saved grid overrides", () => {
+  const ctx = world(contCtx(), { gump: 60 });
+  ctx.run(`settings.gridContainers=true; openContainer(${BAG})`);
+  setBagOption(ctx, ".cont-order", "name");
+  ctx.run(`closeContainer(${BAG}); settings.gridContainers=false; openContainer(${BAG})`);
+  ok(winOf(ctx).body.classList.contains("cont-art"));
+  winOf(ctx).body.querySelector(".cont-bg").onerror();
+  eq(winOf(ctx).search.order.value, "name");
+  setBagOption(ctx, ".cont-names", true);
+  ctx.run(`closeContainer(${BAG}); openContainer(${BAG})`);
+  ok(winOf(ctx).body.classList.contains("cont-art"));
+  winOf(ctx).view.click();
+  eq(winOf(ctx).search.names.checked, true);
+});
+
+test("corpse views stay temporary", () => {
+  const ctx = world(contCtx(), { gump: 9 });
+  ctx.run(`settings.gridLoot=false; openContainer(${BAG})`);
+  winOf(ctx).view.click();
+  ctx.run(`closeContainer(${BAG}); openContainer(${BAG})`);
+  ok(winOf(ctx).body.classList.contains("cont-art"));
+});
+
+test("replays do not persist changes to bag views", () => {
+  const ctx = world(contCtx({search: "?replay=test"}), {gump: 60});
+  ctx.run(`openContainer(${BAG})`);
+  winOf(ctx).view.click();
+  setBagOption(ctx, ".cont-order", "type");
+  eq(ctx.run("preferenceStorage.getItem(BAG_PREF_KEY)"), null);
+});
+
+test("bag view changes survive unavailable storage and retry through the preference store", () => {
+  const ctx = world(contCtx(), {gump: 60});
+  const store = ctx.localStorage.setItem;
+  ctx.localStorage.setItem = () => { throw new Error("full"); };
+  ctx.run(`openContainer(${BAG})`);
+  winOf(ctx).view.click();
+  ctx.run(`closeContainer(${BAG}); openContainer(${BAG})`);
+  ok(winOf(ctx).body.classList.contains("cont-grid"));
+  eq(ctx.run("preferenceStorage.status().pending"), 1);
+  ctx.localStorage.setItem = store;
+  ok(ctx.run("preferenceStorage.flush()"));
+  eq(ctx.run("preferenceStorage.status().pending"), 0);
+});
+
+test("only recent, explicitly changed views are retained and defaults remove a saved row", () => {
+  const ctx = world(contCtx(), {gump: 60});
+  ctx.run(`openContainer(${BAG})`);
+  eq(ctx.run("preferenceStorage.getItem(BAG_PREF_KEY)"), null);
+  ctx.run(`for (let i = 1; i <= BAG_PREF_LIMIT + 1; i++) {
+    scene.contGumps[i] = 60;
+    openContainer(i);
+    dialogWindow("containers", i).view.click();
+    closeContainer(i);
+  }`);
+  const saved = () => JSON.parse(ctx.run("preferenceStorage.getItem(BAG_PREF_KEY)"));
+  eq(saved().length, 128);
+  eq(saved()[0].bag, 2);
+  ctx.run("openContainer(2)");
+  winOf(ctx, 2).view.click();
+  eq(saved().length, 127);
+  eq(saved()[0].bag, 3);
 });
