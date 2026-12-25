@@ -54,19 +54,21 @@ pub(super) fn gump_element_json(e: &GumpElement, cliloc_table: Option<&Cliloc>) 
             json!({"t":"text","x":x,"y":y,"w":w,"s":s,"page":page})
         }
         // Resolve against the Cliloc table so NPC dialogs show real text, not
-        // #ids. Shaped as the SAME "t":"text" JSON as a plain Text element
-        // (deliberately — `w` is always `Some` for an html block, so the
-        // client's one `e.t === "text"` branch in `renderGumpHtml` handles
-        // both). Any UO gump-HTML tags/entities in `s` (`<CENTER>`, `&amp;`,
+        // #ids. A "t":"text" like a plain Text element, told apart by its height
+        // `h`: this one wraps inside its box, with `sb` to scroll and `bg` for a
+        // panel of its own. Any UO gump-HTML tags/entities in `s` (`<CENTER>`, `&amp;`,
         // …) are left as-is for the client to interpret — see
         // `GumpElement::Html`'s doc.
         GumpElement::Html {
             x,
             y,
             w,
+            h,
             text,
+            background,
+            scrollbar,
+            color,
             page,
-            ..
         } => {
             let s = match text {
                 HtmlText::Literal(s) => s.clone(),
@@ -80,7 +82,18 @@ pub(super) fn gump_element_json(e: &GumpElement, cliloc_table: Option<&Cliloc>) 
                     .and_then(|c| c.get(*id).map(str::to_string))
                     .unwrap_or_else(|| format!("#{id}")),
             };
-            json!({"t":"text","x":x,"y":y,"w":w,"s":s,"page":page})
+            let mut v = json!({"t":"text","x":x,"y":y,"w":w,"h":h,"s":s,"page":page});
+            if *background {
+                v["bg"] = json!(1);
+            }
+            if *scrollbar {
+                v["sb"] = json!(1);
+            }
+            if *color != 0 {
+                let c = |shift: u16| u32::from(color >> shift & 31) * 255 / 31;
+                v["c"] = json!(format!("#{:02x}{:02x}{:02x}", c(10), c(5), c(0)));
+            }
+            v
         }
         GumpElement::Check { x, y, id, on, page } => {
             json!({"t":"check","x":x,"y":y,"id":id,"on":on,"page":page})

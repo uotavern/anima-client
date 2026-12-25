@@ -35,12 +35,17 @@ function makeDraggable(win, handle, onMove) {
     // drag the window — matters for the chromeless authentic container whose art
     // is both the drag surface AND where the item cells live.
     if (e.target.closest && e.target.closest(".cont-item")) return;
+    // Nor may a button inside the handle: raising the window moves it in the
+    // page, and the browser then drops the button's click ("Loot all").
+    if (e.target !== handle && (e.target.matches(KEY_NATIVE) || getComputedStyle(e.target).cursor === "pointer")) return;
     e.preventDefault();
     bringToFront(win);
     if (settings.altMove && !e.altKey) return;
     const r = win.getBoundingClientRect();
     const dx = e.clientX - r.left, dy = e.clientY - r.top;
+    let moved = false;
     const move = (ev) => {
+      moved = true;
       const x = Math.max(0, Math.min(window.innerWidth - 40, ev.clientX - dx));
       const y = Math.max(0, Math.min(window.innerHeight - 24, ev.clientY - dy));
       win.style.left = x + "px"; win.style.top = y + "px"; win.style.right = "auto";
@@ -48,7 +53,7 @@ function makeDraggable(win, handle, onMove) {
     };
     const up = () => {
       window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
-      saveWinPos(win);
+      if (moved) saveWinPos(win);
     };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);

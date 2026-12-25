@@ -390,6 +390,20 @@ function restoreWinPos(el) {
   // Write the clamped position back, so a geometry saved on a bigger screen
   // heals itself instead of being re-clamped on every open forever.
   if (clampWindow(el)) saveWinPos(el);
+  stepAside(el);
+}
+// Bags, maps and the like share one remembered place, so a second one would
+// open exactly on top of the first and hide it. Shift it, without remembering.
+function stepAside(el) {
+  const key = winKey(el), place = (w) => [parseFloat(w.style.left), parseFloat(w.style.top)];
+  const taken = [...document.querySelectorAll(".gump-win")].filter((w) => w !== el && winKey(w) === key).map(place);
+  let [x, y] = place(el);
+  for (let i = 0; i < 30 && taken.some(([tx, ty]) => Math.abs(tx - x) < 12 && Math.abs(ty - y) < 12); i++) {
+    x = x + 26 > window.innerWidth - 120 ? 40 : x + 26;
+    y = y + 26 > window.innerHeight - 120 ? 40 : y + 26;
+  }
+  el.style.left = x + "px";
+  el.style.top = y + "px";
 }
 // Pull a window fully back into view. Runs on restore AND whenever the browser
 // window changes size, because a position saved on a wide monitor is off-screen

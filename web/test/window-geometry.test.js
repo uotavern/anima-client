@@ -190,3 +190,24 @@ test("server dialog kinds isolate sizes while preserving legacy shared geometry"
   deepEq(saved(ctx)['.dialog-win'], legacy, "old config remains available in backup");
   deepEq(saved(ctx)['.dialog-win-10'], {left:30,top:40,w:210,h:110});
 });
+
+test("a second window of a kind opens beside the first, not exactly over it", () => {
+  const ctx = context({ [GEOMETRY]: { ".fixture-win": { left: 220, top: 70 } } });
+  const at = (win) => [win.el.style.left, win.el.style.top];
+  const first = frame(ctx), second = frame(ctx), third = frame(ctx);
+  deepEq(at(first), ["220px", "70px"]); deepEq(at(second), ["246px", "96px"]); deepEq(at(third), ["272px", "122px"]);
+  deepEq(at(frame(ctx, "other-win")), ["30px", "40px"], "another kind is not in the way");
+  deepEq(JSON.parse(ctx.localStorage.getItem(GEOMETRY))[".fixture-win"], { left: 220, top: 70 }, "the remembered place stays");
+  for (const win of [first, second, third]) win.el.remove();
+  deepEq(at(frame(ctx)), ["220px", "70px"], "and is used again once free");
+});
+
+test("pressing a button inside a drag handle leaves the window where it is in the page", () => {
+  const ctx = context(), win = frame(ctx); frame(ctx, "other-win");
+  const button = ctx.document.createElement("button"); win.body.appendChild(button);
+  ctx.set("fixtureWin", win); ctx.run("makeDraggable(fixtureWin.el, fixtureWin.body)");
+  const last = () => { const all = ctx.document.querySelectorAll(".gump-win"); return all[all.length - 1] === win.el; };
+  const press = (el) => el.dispatchEvent({ type: "mousedown", target: el, bubbles: true, preventDefault() {}, stopPropagation() {} });
+  press(button); ok(!last(), "moving it would cancel the click");
+  press(win.body); ok(last(), "the handle itself still raises it");
+});

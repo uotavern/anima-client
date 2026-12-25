@@ -117,6 +117,13 @@ fn gump_layout_preserves_html_tags_and_handles_cliloc() {
         .collect();
     assert_eq!(els[0]["s"], "<basefont color=#fff>Hello <b>world</b>");
     assert_eq!(els[1]["s"], "#1015313"); // cliloc placeholder (no table)
+    assert_eq!((&els[0]["h"], &els[0]["sb"]), (&json!(40), &Value::Null));
+    let layout = "{ xmfhtmlgumpcolor 5 50 180 90 1015313 1 1 31744 }";
+    let el = gump_element_json(&gump_layout::parse(layout, &[]).elements[0], None);
+    assert_eq!(
+        (&el["bg"], &el["sb"], &el["c"]),
+        (&json!(1), &json!(1), &json!("#ff0000"))
+    );
 }
 
 #[test]

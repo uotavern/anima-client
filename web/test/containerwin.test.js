@@ -411,19 +411,40 @@ test("the remembered-corpse set is bounded, because ServUO recycles serials", ()
 
 // ── loot-all and grabItem ──────────────────────────────────────────────────
 
-test("Loot all takes a snapshot first, because each grab mutates the list it walks", () => {
-  const ctx = world(contCtx(), {
-    gump: 9,
-    items: [{ serial: 0x201, g: 0x0F3F, amount: 1, x: 1, y: 1, hue: 0 },
-            { serial: 0x202, g: 0x0F3F, amount: 1, x: 2, y: 2, hue: 0 },
-            { serial: 0x203, g: 0x0F3F, amount: 1, x: 3, y: 3, hue: 0 }],
-  });
+// A corpse with three things on it, "Loot all" pressed. `took` moves one to the pack.
+function looting() {
+  const ctx = world(contCtx(), { gump: 9, items: [0x201, 0x202, 0x203].map((serial, i) =>
+    ({ serial, g: 0x0F3F, amount: 1, x: i, y: i, hue: 0 })) });
   ctx.run(`openContainer(${BAG})`);
   winOf(ctx).body.querySelector(".loot-all").click();
-  deepEq(ctx.sent, ["pickup:513", "drop:513:65535:65535:0:1280",
-                    "pickup:514", "drop:514:65535:65535:0:1280",
-                    "pickup:515", "drop:515:65535:65535:0:1280"],
-         "every item, in order, as a lift/drop pair");
+  return { ctx, took: (serial) => ctx.run(`scene.contItems = scene.contItems.map((i) => i.serial === ${serial} ? { ...i, cont: 1280 } : i)`) };
+}
+const pair = (n) => [`pickup:${n}`, `drop:${n}:65535:65535:0:1280`];
+
+test("Loot all takes one item at a time, as fast as the server accepts them", () => {
+  const { ctx, took } = looting();
+  deepEq(ctx.sent, pair(513), "the server refuses a second lift within half a second");
+  took(513); ctx.advance(500); eq(ctx.sent.length, 2);
+  ctx.advance(150); deepEq(ctx.sent.slice(2), pair(514));
+  took(514); ctx.advance(700); deepEq(ctx.sent.slice(4), pair(515));
+  took(515); ctx.advance(5000); eq(ctx.sent.length, 6, "and stops when all is taken");
+  eq(ctx.run("takeQueue.length + takeTimer"), 0);
+});
+
+test("a lift refused as too soon is tried again, and a lost one is passed over", () => {
+  const { ctx } = looting();
+  ctx.run("takeRefused(5)"); ctx.advance(650);
+  deepEq(ctx.sent.slice(2), pair(513), "same item again");
+  ctx.advance(1700);
+  deepEq(ctx.sent.slice(4), pair(514), "no answer and still there: a full pack, say");
+  ctx.run("takeRefused(0)"); ctx.advance(650);
+  deepEq(ctx.sent.slice(6), pair(515), "an item that cannot be lifted is not retried");
+});
+
+test("walking away from a corpse ends the looting", () => {
+  const { ctx } = looting();
+  ctx.run("takeRefused(1)"); ctx.advance(5000);
+  deepEq(ctx.sent, pair(513));
 });
 
 test("with no backpack there is nowhere to loot into, and it says so instead of half-doing it", () => {

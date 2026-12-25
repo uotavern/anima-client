@@ -72,6 +72,12 @@ pub enum GumpElement {
         w: i64,
         h: i64,
         text: HtmlText,
+        /// Drawn on its own light panel.
+        background: bool,
+        /// Longer text is scrolled inside the box instead of cut off.
+        scrollbar: bool,
+        /// RGB555 text color of `xmfhtmlgumpcolor`/`xmfhtmltok`; 0 = default.
+        color: u16,
         page: i64,
     },
     /// A checkbox (`checkbox`); `on` is the initial checked state (0/1).
@@ -318,6 +324,9 @@ pub fn parse(layout: &str, text: &[String]) -> GumpLayout {
                     w,
                     h,
                     text: HtmlText::Literal(get_text(5)),
+                    background: num(6) != 0,
+                    scrollbar: num(7) != 0,
+                    color: 0,
                     page,
                 });
                 max_x = max_x.max(x + w);
@@ -329,6 +338,12 @@ pub fn parse(layout: &str, text: &[String]) -> GumpLayout {
             s if s.starts_with("xmfhtml") => {
                 let (x, y, w, h) = (num(1), num(2), num(3), num(4));
                 let cid = (if s == "xmfhtmltok" { num(8) } else { num(5) }) as u32;
+                let bg = if s == "xmfhtmltok" { 5 } else { 6 };
+                let color = match s {
+                    "xmfhtmltok" => num(7) as u16,
+                    "xmfhtmlgumpcolor" => num(8) as u16,
+                    _ => 0,
+                };
                 let args = if s == "xmfhtmltok" {
                     let raw = toks.get(9..).map(|a| a.join(" ")).unwrap_or_default();
                     Some(raw.trim_matches('@').replace('@', "\t")) // cliloc.format wants tabs
@@ -341,6 +356,9 @@ pub fn parse(layout: &str, text: &[String]) -> GumpLayout {
                     w,
                     h,
                     text: HtmlText::Cliloc { id: cid, args },
+                    background: num(bg) != 0,
+                    scrollbar: num(bg + 1) != 0,
+                    color,
                     page,
                 });
                 max_x = max_x.max(x + w);
@@ -620,6 +638,32 @@ mod tests {
             }
             other => panic!("expected cliloc Html, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn html_boxes_carry_their_background_scrollbar_and_color() {
+        let boxes = |layout: &str| match parse(layout, &[]).elements.remove(0) {
+            GumpElement::Html {
+                background,
+                scrollbar,
+                color,
+                ..
+            } => (background, scrollbar, color),
+            other => panic!("expected Html, got {other:?}"),
+        };
+        assert_eq!(boxes("{ htmlgump 5 5 180 40 0 1 0 }"), (true, false, 0));
+        assert_eq!(
+            boxes("{ xmfhtmlgump 5 5 9 9 1015313 0 1 }"),
+            (false, true, 0)
+        );
+        assert_eq!(
+            boxes("{ xmfhtmlgumpcolor 5 5 9 9 1015313 0 1 32767 }"),
+            (false, true, 0x7FFF)
+        );
+        assert_eq!(
+            boxes("{ xmfhtmltok 5 5 9 9 1 0 992 1015313 @a@ }"),
+            (true, false, 992)
+        );
     }
 }
 
