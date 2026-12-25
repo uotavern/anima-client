@@ -1504,8 +1504,9 @@ function refreshParty() {
   const prompt = document.getElementById("pt-invite-prompt");
   prompt.classList.toggle("on", !!invite);
   if (invite) {
+    const from = ((scene.mobiles || []).find((m) => (m.serial >>> 0) === (invite >>> 0)) || {}).name;
     prompt.innerHTML =
-      '<div class="pt-itext">A party invitation is pending.</div>' +
+      `<div class="pt-itext">${from ? esc(from.trim()) + " invites you to a party." : "A party invitation is pending."}</div>` +
       '<div class="pt-irow">' +
       `<button class="pt-btn" data-act="partyaccept" data-leader="${invite}">Accept</button>` +
       `<button class="pt-btn" data-act="partydecline" data-leader="${invite}">Decline</button>` +

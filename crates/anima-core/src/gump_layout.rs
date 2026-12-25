@@ -345,7 +345,11 @@ pub fn parse(layout: &str, text: &[String]) -> GumpLayout {
                     _ => 0,
                 };
                 let args = if s == "xmfhtmltok" {
-                    let raw = toks.get(9..).map(|a| a.join(" ")).unwrap_or_default();
+                    // From the raw group: the server separates arguments with tabs,
+                    // which `toks` has already taken for spaces.
+                    let raw = group
+                        .split_once('@')
+                        .map_or("", |(_, args)| args.trim_end());
                     Some(raw.trim_matches('@').replace('@', "\t")) // cliloc.format wants tabs
                 } else {
                     None
@@ -670,6 +674,25 @@ mod tests {
 #[cfg(test)]
 mod grammar_tests {
     use super::*;
+
+    #[test]
+    fn localized_arguments_stay_apart() {
+        let args = |layout: &str| match &parse(layout, &[]).elements[0] {
+            GumpElement::Html {
+                text: HtmlText::Cliloc { args, .. },
+                ..
+            } => args.clone().unwrap(),
+            other => panic!("{other:?}"),
+        };
+        // ServUO's craft menu: "~1_DONE~/~2_TOTAL~ COMPLETED".
+        let craft = "{ xmfhtmltok 270 468 150 18 0 0 32767 1079443 @0\t1@ }";
+        assert_eq!(args(craft), "0\t1");
+        assert_eq!(
+            args("{ xmfhtmltok 1 1 9 9 0 0 0 5 @two  words@next@ }"),
+            "two  words\tnext"
+        );
+        assert_eq!(args("{ xmfhtmltok 1 1 9 9 0 0 0 5 @@ }"), "");
+    }
 
     /// The commands a complex shard gump leans on, which used to be dropped
     /// silently — so the player saw a window missing its item art and the

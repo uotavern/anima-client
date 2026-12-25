@@ -751,3 +751,24 @@ dragon, a rider, both fonts, and a double-density screen.
 - An ethereal mount was invisible and dyed mounts lost their color. Both are drawn.
 
 The standing names still come only when asked for (G), as before.
+
+## Magic, crafting, pets and party (2026-12-25)
+
+Played on a live local shard with an ordinary character and a second player: cast
+from the spellbook at a target picked with the mouse, healed, crafted from the
+tinkering menu, tamed a horse and rode it, then invited, joined, declined, chatted,
+sent a private message and left a party from both sides. All of it worked. What this
+turned up:
+
+- Notices the server builds from a phrase and a name lost the name: " : joined the
+  party." and ": You are invited to join". The renderer's journal now uses the same
+  resolver as the agent's. The view for watching an agent showed only the arguments
+  of localized lines; it shows the words.
+- Two or more values in a server dialog's phrase ran together ("0 1/ COMPLETED" for
+  "0/1 COMPLETED").
+- On a shard without item properties, pointing at someone whose name was not known
+  left an empty box. It stays away now, and your own name is shown.
+- The invitation names the inviter when they are in sight.
+
+Not checked: other crafts than tinkering, pet orders beyond "follow me", the
+context menu (this shard's era has none), and a party member far away.

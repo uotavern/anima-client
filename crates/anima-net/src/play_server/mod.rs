@@ -651,7 +651,8 @@ impl Monitor {
             self.journal_seq += 1;
             self.journal.push(serde_json::json!({
                 "seq": self.journal_seq, "serial": j.serial, "name": j.name,
-                "text": j.text, "type": j.msg_type, "hue": j.hue, "cliloc": j.cliloc,
+                "text": anima_session::journal_line(j, self.cliloc.as_deref()),
+                "type": j.msg_type, "hue": j.hue, "cliloc": j.cliloc,
             }));
         }
         self.journal_cursor = all.len();
@@ -1388,18 +1389,8 @@ impl PlayServer {
                 let obs = session.world.observe(&mut cursor);
                 for j in &obs.new_journal {
                     journal_seq += 1;
-                    // For a localized (cliloc) line, `j.text` holds the raw tab-separated
-                    // args; resolve them against the Cliloc table into display text so the
-                    // journal + overhead show real words instead of a blank line. Fall back
-                    // to `#<id>` when the id isn't in the table.
-                    let text = if j.cliloc != 0 {
-                        cliloc
-                            .as_deref()
-                            .and_then(|c| c.format(j.cliloc, &j.text))
-                            .unwrap_or_else(|| format!("#{}", j.cliloc))
-                    } else {
-                        j.text.clone()
-                    };
+                    // Words, not the raw arguments a localized line carries.
+                    let text = anima_session::journal_line(j, cliloc.as_deref());
                     journal.push(serde_json::json!({
                         "seq": journal_seq, "serial": j.serial, "name": j.name,
                         "text": text, "type": j.msg_type, "hue": j.hue, "cliloc": j.cliloc

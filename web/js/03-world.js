@@ -19,7 +19,7 @@ function showTipLines(lines) {
   const t = document.getElementById("tip");
   if (!t) return;
   // Drop "no draw" placeholder lines; if nothing meaningful remains, hide entirely.
-  lines = (lines || []).filter((ln) => !isNoDraw(ln));
+  lines = (lines || []).filter((ln) => ln && !isNoDraw(ln));
   if (!lines.length) { t.style.display = "none"; return; }
   t.innerHTML = "";
   lines.forEach((ln, i) => {
@@ -34,13 +34,15 @@ function showTip(txt) { showTipLines([txt]); }
 function hideTip() { const t = document.getElementById("tip"); if (t) t.style.display = "none"; }
 let tipShowAt = 0;             // TooltipDelayBeforeDisplay: nothing shows before this
 // A shard without property lists (before AOS) never answers, so meanwhile, or for
-// good, show what we know: a mobile's name, or the item's plain tile name.
+// good, show what we know: a mobile's name, or the item's plain tile name. Nothing
+// known, no box: on such a shard it would never say more.
 function tipStandIn(serial) {
   const is = (o) => (o.serial >>> 0) === serial;
   const mob = scene && (scene.mobiles || []).find(is);
-  if (mob) return mob.name || "…";
+  if (mob) return mob.name || "";
+  if (scene && scene.player && is(scene.player)) return scene.player.name || "";
   const item = scene && ((scene.contItems || []).find(is) || (scene.items || []).find(is));
-  return (item && itemPlateName(item)) || "…";
+  return (item && itemPlateName(item)) || "";
 }
 function hoverTipNow() {
   const lines = scene && scene.opl ? scene.opl[tipSerial] : null;
