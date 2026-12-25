@@ -1054,10 +1054,8 @@ function setupItemDnD() {
   window.addEventListener("mousedown", (e) => {
     if (splitWin && !splitWin.el.contains(e.target)) closeSplitDialog();
   }, true);
-  // Tooltip follows the cursor while visible.
-  window.addEventListener("mousemove", (e) => {
-    const t = document.getElementById("tip");
-    if (t && t.style.display === "block") { t.style.left = (e.clientX + 14) + "px"; t.style.top = (e.clientY + 10) + "px"; }
-  });
+  // Tooltip follows the cursor. Capture: before the hover handlers fill it.
+  window.addEventListener("mousemove", (e) => placeTip(e.clientX, e.clientY), true);
+  window.addEventListener("mouseover", (e) => placeTip(e.clientX, e.clientY), true);
 }
 

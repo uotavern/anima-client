@@ -142,6 +142,9 @@ pub(super) fn foliage_hidden(season: u8, flags: u64) -> bool {
 /// ClassicUO `GameActions.PickUp` (`item.Amount > 1 && item.ItemData.IsStackable`).
 pub(super) const FLAG_STACKABLE: u64 = 0x800;
 
+/// Tiledata wearable (ClassicUO `TileFlag.Wearable`).
+pub(super) const FLAG_WEARABLE: u64 = 0x40_0000;
+
 /// Partial-hue flag (`TileFlag.PartialHue` = 0x0004_0000, ClassicUO
 /// TileDataLoader.cs; `ItemData.IsPartialHue`): only the item art's GRAY pixels
 /// take the dye. See [`item_art_hue`].

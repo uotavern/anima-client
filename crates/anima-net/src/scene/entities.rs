@@ -512,7 +512,7 @@ pub(super) fn container_items_json(world: &World, look: &Look) -> Vec<Value> {
     world
         .items
         .values()
-        .filter(|it| it.container.is_some())
+        .filter(|it| it.container.is_some() && !look.item_is_hair(it.graphic))
         .map(|it| {
             let mut v = json!({
                 "serial": it.serial, "cont": it.container,

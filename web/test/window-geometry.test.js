@@ -214,3 +214,12 @@ test("pressing a button inside a drag handle leaves the window where it is in th
   press(button); ok(!last(), "moving it would cancel the click");
   press(win.body); ok(last(), "the handle itself still raises it");
 });
+
+test("a window shifted off its twin is kept whole on the screen; a chosen place is not touched", () => {
+  const ctx = context();
+  ctx.run('__el = { style: {}, getBoundingClientRect: () => ({ left: innerWidth - 100, top: innerHeight - 50, width: 180, height: 240 }) }; keepWhole(__el)');
+  eq(ctx.run("parseFloat(__el.style.left) - innerWidth"), -180);
+  eq(ctx.run("parseFloat(__el.style.top) - innerHeight"), -240);
+  ctx.run('__big = { style: {}, getBoundingClientRect: () => ({ left: 5, top: 5, width: 99999, height: 99999 }) }; keepWhole(__big)');
+  eq(ctx.run("__big.style.left"), "0px", "one larger than the screen keeps its top left corner in reach");
+});

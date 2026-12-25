@@ -223,6 +223,14 @@ impl Look<'_> {
         self.map.map_or(String::new(), |m| m.item_name(g))
     }
 
+    /// Hair, a beard or a face as an item. The server lists a corpse's among its
+    /// belongings, but nobody can take them, so no bag shows them (ClassicUO
+    /// `ContainerGump.UpdateContents`).
+    pub(super) fn item_is_hair(&self, g: u16) -> bool {
+        self.map
+            .is_some_and(|m| is_worn_hair(m.item_flags(g), m.item_light_id(g)))
+    }
+
     /// STACKABLE tiledata — the split-stack dialog should only ever offer to
     /// split an item the server would actually accept a partial amount from.
     pub(super) fn item_stackable(&self, g: u16) -> bool {
@@ -291,4 +299,8 @@ impl Look<'_> {
             path_bits(in_radius, m.item_height(g), m.item_flags(g))
         })
     }
+}
+
+pub(super) fn is_worn_hair(flags: u64, layer: u8) -> bool {
+    flags & FLAG_WEARABLE != 0 && matches!(layer, 11 | 15 | 16)
 }
