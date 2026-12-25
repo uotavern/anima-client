@@ -49,6 +49,12 @@ status sheet stay open.
 If you have a macro on F6, your macro runs instead. Add a macro with the action
 **keyboard: next window** to use another key.
 
+## Buy and sell
+
+Set an amount for each item with **−** and **+** or by typing; hold **Shift** on
+**+** for all of it, or double-click a row to add one. The bottom line shows the
+total. **Buy** or **Sell**, or **Enter** in an amount, sends everything at once.
+
 ## Find an item in a bag
 
 Choose **Grid** under an open bag to separate overlapping items. Type part of a

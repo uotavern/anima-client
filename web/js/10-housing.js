@@ -1838,11 +1838,18 @@ function labelGumpButtons(win, elements) {
     return (b.page | 0) === (t.page | 0) && Math.abs((b.y | 0) - (t.y | 0)) <= 4
       && (t.x | 0) - (b.x | 0) >= 24 && (t.x | 0) - (b.x | 0) <= 48;
   };
+  const endsAt = (button, label) => {
+    const b = button.element, t = label.element, gap = (b.x | 0) - (t.x | 0) - (t.w | 0);
+    return (t.w | 0) > 0 && (b.page | 0) === (t.page | 0) && Math.abs((b.y | 0) - (t.y | 0)) <= 4 && gap >= -4 && gap <= 12;
+  };
   for (const button of buttons) {
-    const candidates = labels.filter((label) => adjacent(button, label));
+    // Lists put the label in a box that ends where its button starts.
+    const near = [adjacent, endsAt].find((test) => labels.some((label) => test(button, label)));
+    if (!near) continue;
+    const candidates = labels.filter((label) => near(button, label));
     if (candidates.length !== 1) continue;
     const label = candidates[0];
-    if (buttons.filter((other) => adjacent(other, label)).length !== 1) continue;
+    if (buttons.filter((other) => near(other, label)).length !== 1) continue;
     label.node.id = `gump-label-${win.serial}-${win.gumpId}-${elements.indexOf(label)}`;
     button.node.setAttribute("aria-labelledby", label.node.id);
   }
@@ -2447,7 +2454,7 @@ registerDialog({
 // index) with a qty + Buy button; SELL lists pack items the vendor will buy with a
 // qty + Sell button. ✕ closes (and suppresses reopen until the vendor window is
 // gone). Mirrors the dark gump chrome; only acts via sendInput().
-let shopWin = null;        // { el, body, sig }
+let shopWin = null;        // { el, body, sig, picks, sentAt }
 let shopSort = { key: "name", dir: 1 }; // buy-list sort: key name|price|amount, dir 1/-1
 // One vendor window at a time, keyed by the vendor whose stock it shows.
 const SHOP_KEY = "vendor";
@@ -2462,14 +2469,17 @@ registerDialog({
   update: (win, shop) => renderShop(shop),
   close: () => closeShop(),
 });
+// Like ClassicUO's ShopGump, a visit is one transaction: amounts are picked per
+// row, the total is shown, and Accept sends them together. The server closes the
+// window when it goes through and leaves it, picks included, when it does not.
 function openShop() {
-  const { el } = makeWindowFrame({
+  const { el, body } = makeWindowFrame({
     title: "Vendor", bodyCls: "shop-body",
-    onClose: () => dismissDialog("shop", SHOP_KEY),
+    // Buying nothing is leaving: until the client forgets this list, the next
+    // visit to any vendor would count as the window just closed.
+    onClose: () => { sendInput("buy:0:"); dismissDialog("shop", SHOP_KEY); },
   });
   el.id = "shop-win";
-  // One delegated click handler for all Buy/Sell buttons.
-  const body = el.querySelector(".shop-body");
   body.addEventListener("click", (e) => {
     // sort header: click a column to sort by it (click again toggles direction)
     const sk = e.target.closest(".shop-sortk");
@@ -2479,16 +2489,60 @@ function openShop() {
       shopWin.sig = null; renderShop(scene && scene.shop);
       return;
     }
-    const btn = e.target.closest(".shop-btn");
-    if (!btn) return;
-    const row = btn.closest(".shop-row");
-    const qtyEl = row.querySelector(".shop-qty");
-    let qty = Math.max(1, Math.min(60000, parseInt(qtyEl.value, 10) || 1));
-    const serial = (+btn.dataset.serial) >>> 0;
-    const vendor = (+btn.dataset.vendor) >>> 0;
-    sendInput(`${btn.dataset.act}:${vendor}:${serial}x${qty}`);
+    const step = e.target.closest(".shop-step");
+    if (step) { stepShopRow(step.closest(".shop-row"), Number(step.dataset.d), e.shiftKey); return; }
+    if (e.target.closest(".shop-accept")) acceptShop();
+    else if (e.target.closest(".shop-clear")) { shopWin.picks.clear(); showShopPicks(); }
   });
-  shopWin = { el, body, sig: null };
+  body.addEventListener("dblclick", (e) => {
+    const row = e.target.closest(".shop-row");
+    if (row && !e.target.closest("button, input")) stepShopRow(row, 1, e.shiftKey);
+  });
+  body.addEventListener("input", (e) => {
+    const row = e.target.closest(".shop-row");
+    if (row) pickShopRow(row, parseInt(e.target.value, 10) || 0, true);
+  });
+  body.addEventListener("change", (e) => { if (e.target.closest(".shop-row")) showShopPicks(); });
+  body.addEventListener("keydown", (e) => {
+    if ((e.code !== "Enter" && e.code !== "NumpadEnter") || !e.target.matches(".shop-qty")) return;
+    e.preventDefault(); e.stopPropagation();
+    acceptShop();
+  });
+  shopWin = { el, body, sig: null, picks: new Map(), sentAt: 0 };   // picks: serial -> amount
+}
+function pickShopRow(row, amount, typing) {
+  const serial = Number(row.dataset.serial), n = Math.max(0, Math.min(Number(row.dataset.max), amount));
+  if (n) shopWin.picks.set(serial, n); else shopWin.picks.delete(serial);
+  showShopPicks(typing ? row : null);
+}
+function stepShopRow(row, dir, all) {
+  const now = shopWin.picks.get(Number(row.dataset.serial)) || 0;
+  pickShopRow(row, all ? (dir > 0 ? Number(row.dataset.max) : 0) : now + dir);
+}
+// Amounts, total and buttons, in place: a rebuild would drop the focus. A field
+// being typed in keeps its text until it is left, unless that is over the stock.
+function showShopPicks(typing) {
+  let total = 0, count = 0;
+  for (const row of shopWin.body.querySelectorAll(".shop-row")) {
+    const n = shopWin.picks.get(Number(row.dataset.serial)) || 0, qty = row.querySelector(".shop-qty");
+    total += n * Number(row.dataset.price); count += n;
+    row.classList.toggle("picked", n > 0);
+    if (row !== typing || Number(qty.value) > n) qty.value = String(n);
+  }
+  const foot = shopWin.body.querySelector(".shop-foot");
+  if (!foot) return;
+  const gold = scene && scene.player ? scene.player.gold | 0 : 0, buying = foot.dataset.act === "buy";
+  const sum = foot.querySelector(".shop-total");
+  sum.textContent = `Total ${total}gp · you have ${gold}gp`;
+  sum.classList.toggle("short", buying && total > gold);   // the bank may still cover it
+  foot.querySelector(".shop-accept").disabled = !count;
+  foot.querySelector(".shop-clear").disabled = !count;
+}
+function acceptShop() {
+  const foot = shopWin.body.querySelector(".shop-foot");
+  if (!foot || !shopWin.picks.size || performance.now() - shopWin.sentAt < 1500) return;   // one answer at a time
+  shopWin.sentAt = performance.now();
+  sendInput(`${foot.dataset.act}:${foot.dataset.vendor}:` + [...shopWin.picks].map(([serial, n]) => `${serial}x${n}`).join(","));
 }
 function closeShop() {
   if (shopWin) { shopWin.el.remove(); shopWin = null; }
@@ -2496,7 +2550,6 @@ function closeShop() {
 function renderShop(shop) {
   if (!shopWin) return;
   const buy = shop.buy, sell = shop.sell;
-  // Match the vendor container's contItems to the price list by index.
   const buyItems = buy
     ? (scene && scene.contItems || []).filter((it) => (it.cont >>> 0) === (buy.cont >>> 0))
     : [];
@@ -2514,16 +2567,11 @@ function renderShop(shop) {
   let h = "";
   if (buy && buy.prices && buy.prices.length) {
     const vendor = buy.vendor >>> 0;
-    // Pair each price to its container item by the item's X slot. ServUO's buy list
-    // (0x74) is in sorted forward order, while the container-content packet (0x3C) is
-    // written REVERSED but stamps each item with X = its 1-based position (Packets.cs
-    // VendorBuyContent). Our items live in a HashMap (arrival order lost), so neither
-    // forward nor reverse indexing is reliable — sorting by that X restores the exact
-    // 0x74 order (this is also why ClassicUO sorts the vendor container by X).
-    const pairItems = buyItems.slice().sort((a, b) => (a.x | 0) - (b.x | 0));
-    let rows = pairItems.map((it, i) => ({ it, pr: buy.prices[i] })).filter((r) => r.pr)
-      .map((r) => ({ g: r.it.g, serial: r.it.serial >>> 0, amount: r.it.amount | 0,
-        hue: r.it.hue | 0, name: r.pr.name || ("item " + r.it.g), price: r.pr.price | 0 }));
+    // The core has already paired each price with its item (`recorrelate_shop_buy`);
+    // the container only adds the dye.
+    const hues = new Map(buyItems.map((it) => [it.serial >>> 0, it.hue | 0]));
+    const rows = buy.prices.filter((pr) => pr.serial).map((pr) => ({ g: pr.graphic, serial: pr.serial >>> 0,
+      amount: pr.amount | 0, hue: hues.get(pr.serial >>> 0) || 0, name: pr.name || ("item " + pr.graphic), price: pr.price | 0 }));
     const k = shopSort.key, d = shopSort.dir;
     rows.sort((a, b) => d * (k === "name" ? a.name.localeCompare(b.name) : (a[k] | 0) - (b[k] | 0)));
     const arrow = (key) => shopSort.key === key ? (shopSort.dir > 0 ? " ▲" : " ▼") : "";
@@ -2532,33 +2580,42 @@ function renderShop(shop) {
       + `<span class="shop-sortk" data-k="name">Name${arrow("name")}</span>`
       + `<span class="shop-sortk" data-k="price">Price${arrow("price")}</span>`
       + `<span class="shop-sortk" data-k="amount">Qty${arrow("amount")}</span></div>`;
-    for (const r of rows) {
-      h += '<div class="shop-row">'
-        + `<img class="shop-icon" src="art/static/${r.g}.png${hueQuery(r.hue)}" onerror="this.style.visibility='hidden'">`
-        + `<span class="shop-name" title="${esc(r.name)}">${esc(r.name)}</span>`
-        + `<span class="shop-stock" title="vendor stock">x${r.amount || 1}</span>`
-        + `<span class="shop-price">${r.price}gp</span>`
-        + `<input class="shop-qty" type="number" min="1" max="${r.amount || 1}" value="1">`
-        + `<button class="shop-btn" data-act="buy" data-vendor="${vendor}" data-serial="${r.serial}">Buy</button>`
-        + "</div>";
-    }
-  }
-  if (sell && sell.items && sell.items.length) {
-    const vendor = sell.vendor >>> 0;
+    for (const r of rows) h += shopRowHtml(r);
+    h += shopFootHtml("buy", vendor);
+  } else if (sell && sell.items && sell.items.length) {
     h += '<div class="shop-sect">Sell</div>';
     for (const it of sell.items) {
-      const name = it.name || ("item " + it.g);
-      h += '<div class="shop-row">'
-        + `<img class="shop-icon" src="art/static/${it.g}.png${hueQuery(it.hue)}" onerror="this.style.visibility='hidden'">`
-        + `<span class="shop-name" title="${esc(name)}">${esc(name)} (x${it.amount | 0})</span>`
-        + `<span class="shop-price">${it.price}gp</span>`
-        + `<input class="shop-qty" type="number" min="1" max="${it.amount | 0}" value="${it.amount | 0}">`
-        + `<button class="shop-btn" data-act="sell" data-vendor="${vendor}" data-serial="${it.serial >>> 0}">Sell</button>`
-        + "</div>";
+      h += shopRowHtml({ g: it.g, serial: it.serial >>> 0, amount: it.amount | 0, hue: it.hue | 0,
+        name: it.name || ("item " + it.g), price: it.price | 0 });
     }
+    h += shopFootHtml("sell", sell.vendor >>> 0);
   }
   if (!h) h = '<div class="cont-empty">(vendor has nothing)</div>';
   shopWin.body.innerHTML = h;
+  // Drop what the vendor no longer has, and what is over the new stock.
+  const max = new Map([...shopWin.body.querySelectorAll(".shop-row")].map((r) => [Number(r.dataset.serial), Number(r.dataset.max)]));
+  for (const [serial, n] of [...shopWin.picks]) {
+    if (!max.has(serial)) shopWin.picks.delete(serial);
+    else if (n > max.get(serial)) shopWin.picks.set(serial, max.get(serial));
+  }
+  showShopPicks();
+}
+function shopRowHtml(r) {
+  const name = esc(r.name), max = Math.max(1, r.amount);
+  return `<div class="shop-row" data-serial="${r.serial}" data-price="${r.price}" data-max="${max}">`
+    + `<img class="shop-icon" src="art/static/${r.g}.png${hueQuery(r.hue)}" alt="" onerror="this.style.visibility='hidden'">`
+    + `<span class="shop-name" title="${name}">${name}</span>`
+    + `<span class="shop-stock" title="available">x${max}</span>`
+    + `<span class="shop-price">${r.price}gp</span>`
+    + `<button type="button" class="shop-btn shop-step" data-d="-1" aria-label="One less: ${name}">−</button>`
+    + `<input class="shop-qty" type="number" min="0" max="${max}" value="0" aria-label="Amount: ${name}">`
+    + `<button type="button" class="shop-btn shop-step" data-d="1" title="Shift: all" aria-label="One more: ${name}">+</button>`
+    + "</div>";
+}
+function shopFootHtml(act, vendor) {
+  return `<div class="shop-foot" data-act="${act}" data-vendor="${vendor}"><span class="shop-total" role="status"></span>`
+    + `<button type="button" class="dlg-btn shop-clear">Clear</button>`
+    + `<button type="button" class="dlg-btn shop-accept">${act === "buy" ? "Buy" : "Sell"}</button></div>`;
 }
 // Minimal HTML-escape for vendor item names (server-supplied strings).
 function esc(s) {

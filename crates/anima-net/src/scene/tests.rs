@@ -3969,3 +3969,18 @@ fn house_editor_uses_server_tiles_bounds_and_floor_instead_of_palette_or_ground(
         "stale decoded tiles must not be offered as erase targets"
     );
 }
+
+#[test]
+fn every_contained_item_reaches_the_renderer() {
+    let mut w = World::default();
+    for i in 0..1000 {
+        w.item_mut(0x4000_0001 + i).container = Some(0x4000_1000 + i % 8);
+    }
+    let look = Look {
+        map: None,
+        anim: None,
+        animdata: None,
+        tileart: None,
+    };
+    assert_eq!(container_items_json(&w, &look).len(), 1000);
+}

@@ -683,6 +683,25 @@ Checked in headless Chrome on a live local shard, with real key and mouse events
 - On a shard without property lists, tooltips stayed at "…". They now show the
   mobile's name or the item's tile name.
 
-Not checked: a screen reader, the installed apps, and server dialogs, shops,
-trades and the house editor by keyboard on a live shard. The world itself still
+Not checked: a screen reader, the installed apps, and the house editor by
+keyboard on a live shard. Shops, trades and server dialogs are in the next section. The world itself still
 needs a mouse for anything the target and attack keys do not reach.
+
+## Shops, trades and server dialogs (2026-12-25)
+
+Used from the keyboard in headless Chrome on a live local shard, two players for
+the trade. Buying two wares at once, selling, a completed trade and a list dialog
+all worked. What this turned up:
+
+- A shop closed with ✕ or Esc kept every later shop from opening until the next
+  login, and left its list mixed into the next sale. Closing it now drops the
+  list in the client (a purchase of nothing; no packet, no new agent action).
+- The item list sent to the renderer stopped at 400, in no fixed order. A full
+  pack or bank passes that, and the rest vanished from their bags. In a shop it
+  also shifted every name and price onto another item. The limit is gone, and
+  shop rows go by item number instead of position.
+- The shop bought one ware per visit. Like ClassicUO's, it now takes amounts for
+  several, shows the total and sends them together, never more than the stock.
+- Long names were cut off; they wrap. List dialogs name each button by its row.
+
+Purchases were made by a staff character, which vendors do not charge.

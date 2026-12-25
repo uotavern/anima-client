@@ -898,6 +898,12 @@ impl Session {
                 self.respond_target(None, *x, *y, *z, *graphic)?
             }
             Action::TargetCancel => self.cancel_target()?,
+            Action::BuyItems { items, .. } | Action::SellItems { items, .. }
+                if items.is_empty() =>
+            {
+                self.world.close_shop_buy();
+                self.world.close_shop_sell();
+            }
             Action::BuyItems { vendor, items } => self.send(&build_buy(*vendor, items))?,
             Action::SellItems { vendor, items } => {
                 self.send(&build_sell(*vendor, items))?;
