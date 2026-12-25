@@ -354,8 +354,7 @@ function drawTargetFrame() {
     frameParts = ids.map(() => { const sp = new PIXI.Sprite(); sp.anchor.set(0.5, 0.5); barLayer.addChild(sp); return sp; });
     markDirty();
   }
-  const head = (frameFit.h || BAR_HEAD) + 12;
-  const topY = y - (settings.names ? Math.max(head, BAR_HEAD + 26) : head);   // clear of the name
+  const topY = y - Math.max(frameFit.h, headUp(st)) - (settings.names ? 24 : 6);   // clear of the name
   ids.forEach((id, i) => {
     const sp = frameParts[i], tex = texFor(`gump/${id}.png`);
     sp.visible = !!tex;

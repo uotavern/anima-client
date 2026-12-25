@@ -834,6 +834,29 @@ fn mount_info_for_keeps_the_table_offset() {
 }
 
 #[test]
+fn a_mount_keeps_its_own_hue() {
+    let look = Look {
+        map: None,
+        anim: None,
+        animdata: None,
+        tileart: None,
+    };
+    let mut w = World::default();
+    assert_eq!(mount_look(&w, &look, 7), None, "on foot");
+    let mount = anima_core::world::Item {
+        serial: 0x4000_0001,
+        graphic: 0x3E9F,
+        hue: 33,
+        container: Some(7),
+        layer: 25,
+        ..Default::default()
+    };
+    w.items.insert(mount.serial, mount);
+    assert_eq!(mount_look(&w, &look, 7), Some((0x00C8, 0, 33)));
+    assert_eq!(mount_look(&w, &look, 8), None, "somebody else's");
+}
+
+#[test]
 fn drag_anims_json_mirrors_the_world_ring() {
     let mut w = World::default();
     w.push_drag_anim(anima_core::world::DragAnimation {

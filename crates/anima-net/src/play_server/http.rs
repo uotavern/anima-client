@@ -600,9 +600,17 @@ pub(super) fn handle_request(ctx: Ctx) {
         }
         let (mount_anim, mount_off) =
             anima_assets::mounts::mount_body(g).unwrap_or((equip_anim, 0));
+        let (mount_anim, mount_fallback) = anim
+            .as_ref()
+            .map_or((mount_anim, 0), |a| a.remap(mount_anim));
+        let mount_hue = if raw_hue == 0 {
+            mount_fallback
+        } else {
+            raw_hue
+        };
         let mut r = Response::from_string(
             serde_json::json!({
-                "mountAnim": mount_anim, "mountOff": mount_off,
+                "mountAnim": mount_anim, "mountOff": mount_off, "mountHue": mount_hue,
                 "body": body, "at": at, "dg": dg, "hue": hue, "anim": equip_anim
             })
             .to_string(),

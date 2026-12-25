@@ -53,67 +53,61 @@ impl Fonts {
     }
 
     pub fn unicode_glyph(&self, font: usize, ch: u32) -> Option<Image> {
-        self.unicode.get(font)?.as_ref()?.glyph(ch)
+        Some(self.unicode.get(font)?.as_ref()?.glyph(ch)?.image)
     }
 
     /// Rasterize `text` with the given font. Unicode fonts are used when
     /// `unicode` is true (ClassicUO's overhead/journal path); ASCII otherwise.
-    /// Caps at 128 characters so a runaway journal line cannot allocate a
-    /// megapixel strip.
-    pub fn render_text(&self, font: usize, unicode: bool, text: &str) -> Option<Image> {
-        let text: String = text.chars().take(128).collect();
-        if text.is_empty() {
-            return None;
-        }
-        let mut glyphs: Vec<Image> = Vec::new();
-        if unicode {
-            for ch in text.chars() {
-                if let Some(g) = self.unicode_glyph(font, ch as u32) {
-                    glyphs.push(g);
-                } else if ch == ' ' {
-                    glyphs.push(Image {
-                        width: 4,
-                        height: 12,
-                        rgba: vec![0; 4 * 12 * 4],
-                    });
-                }
+    /// Lines longer than `max_width` pixels (0 = no limit) break at a space and
+    /// are centered under each other. Caps at 300 characters so a runaway
+    /// journal line cannot allocate a megapixel strip.
+    pub fn render_text(
+        &self,
+        font: usize,
+        unicode: bool,
+        text: &str,
+        max_width: u32,
+    ) -> Option<Image> {
+        let glyph = |ch: char| -> Option<Glyph> {
+            if ch.is_whitespace() {
+                return Some(Glyph::space());
             }
-        } else {
-            for b in text.bytes() {
-                if let Some(g) = self.ascii_glyph(font, b) {
-                    glyphs.push(g.clone());
-                }
+            if unicode {
+                return self.unicode.get(font)?.as_ref()?.glyph(ch as u32);
             }
-        }
-        if glyphs.is_empty() {
-            return None;
-        }
-        let height = glyphs.iter().map(|g| g.height).max().unwrap_or(1);
-        let width: u32 = glyphs
-            .iter()
-            .map(|g| g.width.saturating_add(1))
-            .sum::<u32>()
-            .saturating_sub(1)
-            .max(1);
+            let image = self.ascii_glyph(font, u8::try_from(ch).ok()?)?.clone();
+            Some(Glyph { x: 0, y: 0, image })
+        };
+        let glyphs: Vec<Glyph> = text.chars().take(300).filter_map(glyph).collect();
+        let lines = break_lines(&glyphs, max_width);
+        let width = lines.iter().map(|l| line_width(l)).max()?.max(1);
+        // ClassicUO's line height: 14, more only for a taller glyph.
+        let bottom = |g: &Glyph| g.y + g.image.height;
+        let tallest = glyphs.iter().map(bottom).max()?;
+        let pitch = tallest.max(if unicode { 14 } else { 1 });
+        let height = pitch * (lines.len() as u32 - 1) + tallest.max(1);
         let mut rgba = vec![0u8; (width * height * 4) as usize];
-        let mut x = 0u32;
-        for g in &glyphs {
-            let gy = height.saturating_sub(g.height);
-            for yy in 0..g.height {
-                for xx in 0..g.width {
-                    let si = ((yy * g.width + xx) * 4) as usize;
-                    if g.rgba.get(si + 3).copied().unwrap_or(0) == 0 {
-                        continue;
-                    }
-                    let dx = x + xx;
-                    let dy = gy + yy;
-                    if dx < width && dy < height {
-                        let di = ((dy * width + dx) * 4) as usize;
-                        rgba[di..di + 4].copy_from_slice(&g.rgba[si..si + 4]);
+        for (row, line) in lines.iter().enumerate() {
+            let mut x = (width - line_width(line)) / 2;
+            for g in *line {
+                let top = row as u32 * pitch
+                    + if unicode {
+                        g.y
+                    } else {
+                        tallest - g.image.height // the ASCII fonts share a bottom edge
+                    };
+                for yy in 0..g.image.height {
+                    for xx in 0..g.image.width {
+                        let si = ((yy * g.image.width + xx) * 4) as usize;
+                        if g.image.rgba.get(si + 3).copied().unwrap_or(0) == 0 {
+                            continue;
+                        }
+                        let di = (((top + yy) * width + x + g.x + xx) * 4) as usize;
+                        rgba[di..di + 4].copy_from_slice(&g.image.rgba[si..si + 4]);
                     }
                 }
+                x += g.advance();
             }
-            x = x.saturating_add(g.width.saturating_add(1));
         }
         Some(Image {
             width,
@@ -121,6 +115,68 @@ impl Fonts {
             rgba,
         })
     }
+}
+
+/// One character and where its picture sits: `y` down from the top of the line,
+/// which is what puts the tail of a "p" below the baseline.
+struct Glyph {
+    x: u32,
+    y: u32,
+    image: Image,
+}
+
+impl Glyph {
+    /// ClassicUO `UNICODE_SPACE_WIDTH`, less the pixel every glyph is followed by.
+    fn space() -> Self {
+        let image = Image {
+            width: 7,
+            height: 0,
+            rgba: Vec::new(),
+        };
+        Glyph { x: 0, y: 0, image }
+    }
+    fn is_space(&self) -> bool {
+        self.image.height == 0
+    }
+    fn advance(&self) -> u32 {
+        self.x + self.image.width + 1
+    }
+}
+
+fn line_width(line: &[Glyph]) -> u32 {
+    let sum: u32 = line.iter().map(Glyph::advance).sum();
+    sum.saturating_sub(1)
+}
+
+/// Break before the word that would pass `max_width`; a single longer word is
+/// cut where it has to be. The space a line breaks at belongs to neither line.
+fn break_lines(glyphs: &[Glyph], max_width: u32) -> Vec<&[Glyph]> {
+    let mut lines = Vec::new();
+    let mut start = 0;
+    while start < glyphs.len() {
+        let (mut end, mut width, mut space) = (start, 0, None);
+        while end < glyphs.len() {
+            let g = &glyphs[end];
+            width += g.advance();
+            if g.is_space() {
+                space = Some(end);
+            } else if max_width > 0 && width - 1 > max_width && end > start {
+                break;
+            }
+            end += 1;
+        }
+        if end == glyphs.len() {
+            lines.push(&glyphs[start..]);
+            break;
+        }
+        let cut = space.filter(|&s| s > start).unwrap_or(end);
+        lines.push(&glyphs[start..cut]);
+        start = cut;
+        while start < glyphs.len() && glyphs[start].is_space() {
+            start += 1;
+        }
+    }
+    lines
 }
 
 impl Clone for UnicodeFont {
@@ -196,7 +252,7 @@ fn argb1555(c: u16) -> [u8; 4] {
 }
 
 impl UnicodeFont {
-    fn glyph(&self, ch: u32) -> Option<Image> {
+    fn glyph(&self, ch: u32) -> Option<Glyph> {
         let index = ch as usize;
         if index >= 0x10000 {
             return None;
@@ -234,10 +290,14 @@ impl UnicodeFont {
                 }
             }
         }
-        Some(Image {
-            width: w as u32,
-            height: h as u32,
-            rgba,
+        Some(Glyph {
+            x: (data[p] as i8).max(0) as u32,
+            y: (data[p + 1] as i8).max(0) as u32,
+            image: Image {
+                width: w as u32,
+                height: h as u32,
+                rgba,
+            },
         })
     }
 }
@@ -271,5 +331,42 @@ mod tests {
         assert_eq!(fonts.len(), 1);
         assert!(fonts[0].glyphs[0].is_some());
         assert_eq!(fonts[0].glyphs[0].as_ref().unwrap().width, 1);
+    }
+
+    /// A unicode font of solid 4-wide boxes: "a" 6 tall from row 4, "p" the same
+    /// but starting lower.
+    fn boxes() -> Fonts {
+        let mut data = vec![0u8; 0x200 * 4];
+        for (ch, y) in [(b'a', 4u8), (b'p', 6)] {
+            let at = data.len() as i32;
+            data[ch as usize * 4..][..4].copy_from_slice(&at.to_le_bytes());
+            data.extend_from_slice(&[0, y, 4, 6]);
+            data.extend_from_slice(&[0xF0; 6]);
+        }
+        Fonts {
+            ascii: Vec::new(),
+            unicode: vec![Some(UnicodeFont { data })],
+        }
+    }
+
+    #[test]
+    fn a_glyph_keeps_its_height_on_the_line() {
+        let img = boxes().render_text(0, true, "ap", 0).unwrap();
+        assert_eq!((img.width, img.height), (9, 12));
+        let inked = |x: u32, y: u32| img.rgba[((y * img.width + x) * 4 + 3) as usize] != 0;
+        assert!(inked(0, 4) && !inked(0, 10), "a stands on the baseline");
+        assert!(!inked(5, 4) && inked(5, 11), "p hangs below it");
+    }
+
+    #[test]
+    fn long_text_breaks_at_spaces_and_an_endless_word_anywhere() {
+        let size = |text: &str, max| {
+            let img = boxes().render_text(0, true, text, max).unwrap();
+            (img.width, img.height)
+        };
+        assert_eq!(size("aa aa", 0), (27, 10), "one line, an 8-pixel space");
+        assert_eq!(size("aa aa", 20), (9, 24), "two lines, 14 apart");
+        assert_eq!(size("aaaaaa", 20), (19, 24), "4 + 2 letters");
+        assert!(boxes().render_text(0, true, "", 20).is_none());
     }
 }

@@ -361,7 +361,7 @@ function showStaticName(sp, st) {
     addSysMessage(name);
     const el = document.createElement("div");
     el.className = "oh-label oh-name";
-    el.textContent = name;
+    paintUoFont(el, name);
     el.style.color = msgColor(6, 0x03b2);   // ClassicUO's hue for this line
     namesEl().appendChild(el);
     staticLabels.push({ el, x: st.x | 0, y: st.y | 0, z: st.z | 0, top,

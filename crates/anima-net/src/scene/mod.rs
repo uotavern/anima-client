@@ -158,7 +158,8 @@ pub fn build_scene(
     // `Equipconv.def` is keyed by the wearer's REMAPPED body.
     let (equip_body, _) = look.remap(p.body, p.hue);
     let equip = equip_json(&s.world, &look, &p, equip_body);
-    let (player_mount_anim, player_mount_off) = player_mount_info(&s.world, &look, &p);
+    let (player_mount_anim, player_mount_off, player_mount_hue) =
+        mount_look(&s.world, &look, p.serial).unwrap_or_default();
     let cont_items = container_items_json(&s.world, &look);
     // Per-open-container title/icon metadata — resolved here while `look` (and so
     // the tiledata name lookup) is alive, before the tile loop takes the mutable
@@ -290,6 +291,7 @@ pub fn build_scene(
         "noto": p.notoriety,  // self notoriety (innocent/criminal/murderer…) → name-overhead colour
         "hue": p_hue,
         "mounted": mounted, "mountAnim": player_mount_anim, "mountOff": player_mount_off,
+        "mountHue": player_mount_hue,
         "hits": p.hits, "hitsMax": p.hits_max, "mana": p.mana, "manaMax": p.mana_max,
         "stam": p.stam, "stamMax": p.stam_max,
         "str": st.strength, "dex": st.dexterity, "int": st.intelligence, "gold": st.gold,

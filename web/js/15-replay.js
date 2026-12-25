@@ -203,13 +203,13 @@ async function replayLoadAppearance(p) {
   const key = replayLookKey(p); if (replayLooks.has(key)) return;
   const body = await replayJson(`replay-look.json?body=${p.body}&hue=${p.hue}`);
   const equip = [];
-  let mountAnim = 0, mountOff = 0;
+  let mountAnim = 0, mountOff = 0, mountHue = 0;
   for (const item of p.equipment || []) {
     const e = await replayJson(`replay-look.json?body=${p.body}&g=${item.graphic}&hue=${item.hue}`);
-    if (item.layer === 25) { mountAnim = e.mountAnim; mountOff = e.mountOff; }
+    if (item.layer === 25) { mountAnim = e.mountAnim; mountOff = e.mountOff; mountHue = e.mountHue; }
     equip.push({ serial: item.serial, layer: item.layer, g: item.graphic, anim: e.anim, hue: e.hue });
   }
-  replayLooks.set(key, { ...body, equip: body.body >= 400 ? equip : [], mounted: mountAnim ? 1 : 0, mountAnim, mountOff });
+  replayLooks.set(key, { ...body, equip: body.body >= 400 ? equip : [], mounted: mountAnim ? 1 : 0, mountAnim, mountOff, mountHue });
 }
 function replayEffectUrls(data) {
   const urls = new Set();
