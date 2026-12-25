@@ -77,3 +77,14 @@ test('text colors meant for parchment stay readable on a dark window', () => {
   eq(lift('#ffffff'),'#ffffff'); eq(lift('black'),null); eq(lift(null),null);
   const navy=lift('#000080'); ok(navy!=='#000080'&&parseInt(navy.slice(5),16)>parseInt(navy.slice(1,3),16),navy);
 });
+
+test("a dialog is as wide as what shows, not as its emptiest text box", () => {
+  const ctx = newContext(); ctx.mountPage(); ctx.loadAll();
+  ctx.set("__g", { serial: 1, gumpId: 77, w: 520, h: 300, elements: [
+    { t: "text", x: 5, y: 2, w: 50, s: "", page: 0 },
+    { t: "tiled", x: 10, y: 100, w: 400, h: 150, g: 2624, page: 0 },
+    { t: "text", x: 200, y: 110, w: 320, h: 20, s: "<b>SECURITY</b>", page: 0 }] });
+  ctx.run("__w = buildGumpWindow(__g)");
+  eq(ctx.run("__w.canvas.style.width"), "400px");
+  eq(ctx.run("__w.canvas.style.height"), "200px");
+});

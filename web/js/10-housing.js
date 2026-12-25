@@ -312,9 +312,8 @@ function buildHouseDesignWindow(hd) {
   el.querySelectorAll(".hdesign-actions [data-cmd]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const cmd = btn.dataset.cmd;
-      // Commit and Clear are destructive (finalizes the layout / wipes it back to an
-      // empty foundation) — confirm first, matching the character-delete confirm.
-      if (cmd === "commit" && !window.confirm("Commit this house design? This finalizes the layout.")) return;
+      // Clear wipes the layout back to an empty foundation, so ask first. A commit
+      // is asked about by the server, with the cost.
       if (cmd === "clear" && !window.confirm("Clear the entire design back to an empty foundation? This cannot be undone.")) return;
       if ((cmd === "revert" || cmd === "restore") && !window.confirm("Replace the current working design with the " + (cmd === "revert" ? "last committed house" : "backup") + "?")) return;
       if (cmd === "sync") { clearTimeout(hdesignPendingTimer); hdesignPending = null; }
@@ -1824,10 +1823,17 @@ function buildGumpWindow(g, { previous } = {}) {
   if (!saved) gumpPos.set(gumpId, { left: parseInt(el.style.left, 10), top: parseInt(el.style.top, 10) });
   // Many layouts start well inside their own corner (a runebook at x 100). Over
   // the bare world that is nothing; in a window it is an empty strip.
-  const placed = (g.elements || []).filter((e) => e.t !== "tip" && e.t !== "oplTip");
+  const placed = (g.elements || []).filter((e) => e.t !== "tip" && e.t !== "oplTip"
+    && !(e.t === "text" && !String(e.s || "").trim()));
   const trim = (side) => placed.length ? Math.min(...placed.map((e) => e[side] | 0)) : 0;
   const dx = trim("x"), dy = trim("y");
-  const w = Math.max(80, (g.w | 0) - dx), h = Math.max(48, (g.h | 0) - dy);
+  // Text boxes are often made far wider than their words, past the panel they lie on.
+  const plain = (e) => e.t === "text" && !e.bg && !e.scroll;
+  const right = (e) => (e.x | 0) + (plain(e)
+    ? Math.min(e.w || Infinity, String(e.s).replace(/<[^>]*>/g, "").length * 8) : e.w || 64);
+  const onPanel = placed.some((e) => e.t === "bg" || e.t === "tiled");
+  const wide = onPanel ? Math.min(g.w | 0, Math.max(...placed.map(right))) : g.w | 0;
+  const w = Math.max(80, wide - dx), h = Math.max(48, (g.h | 0) - dy);
   const canvas = document.createElement("div");
   canvas.className = "dialog-canvas";
   canvas.style.width = w + "px";
@@ -2294,169 +2300,194 @@ function closeGump(serial) {
   dismissDialog("gumps", serial >>> 0);
 }
 
-// ── book reader (0x93/0xD4 header + 0x66 pages) ────────────────────────────
-// scene.book = { serial, title, author, writable, pageCount, pages:[[line,…],…] }
-// | null. A dark gump opens when a book appears; if its pages are still empty we
-// auto-request them (outgoing 0x66 via `bookreq`). ✕ closes the reader.
+// The open book, drawn as ClassicUO's `ModernBookGump`: two pages at a time, the
+// title and author on the first left-hand one.
 //
-// A `writable` book is editable in place: the page becomes a textarea and the
-// title/author become inputs. Neither edit is acknowledged by the server — it
-// applies them and says nothing — and ServUO validates all-or-nothing, so an
-// over-long title or a ninth line silently discards the whole packet. The
-// builders clamp to what it accepts; see `build_book_header_change` /
-// `build_book_page_write`.
-//
-// Editing is safe against the poll because `registerDialog` only calls
-// `update` when the signature changes (`sig` covers title/author/pages), and
-// the server sends no new book data in response to our writes. A page turn
-// saves first when the text differs from the server's, so an edit is not lost
-// to a stray click on Next.
-let bookWin = null;        // the live reader element (null = closed)
-let bookSerial = 0;        // serial of the book being shown
-let bookPage = 0;          // current page index (0-based)
-let bookRequested = 0;     // serial we've already sent a page request for
-function closeBook() {
-  if (bookSerial) dismissDialog("book", bookSerial); // stays closed until a NEW book
-}
+// Nothing we write is acknowledged, and the scene keeps the text the server last
+// sent, so what the player wrote is kept here for as long as the book is open. It
+// is sent when a page is turned and when the book is closed. The server drops a
+// page of more than eight lines whole, so text past the eighth moves on to the
+// next page instead of being typed into nothing.
+const BOOK_ART = { w: 420, h: 279, k: 1.5 };
+const BOOK_LINES = 8, BOOK_LINE_CHARS = 79, BOOK_PAGE_W = 156;
+let bookWin = null;        // { el, spread, edits, sent, ... } while a book is open
+const bookCascade = { n: 0, left: 240, top: 70 };
+function closeBook() { if (bookWin) closeDialog("book", bookWin.serial); }
 registerDialog({
   id: "book",
+  open: "seq",
+  seq: (b) => b.openSeq,
   source: (scene) => (scene && scene.book ? [scene.book] : []),
   key: (b) => b.serial >>> 0,
   sig: (b) => JSON.stringify([b.title, b.author, b.writable, b.pageCount, b.pages]),
-  dismiss: "session",
-  build: (b, { key }) => {
-    bookSerial = key;
-    bookPage = 0;                       // a new book always starts at page 1
-    return { el: buildBookWindow(b) };
-  },
-  update: (win, b, { key }) => {
+  build: (b, { key }) => buildBookWindow(b, key),
+  update: (win, b) => {
+    win.book = b;
     // Ask for the text once if the header arrived with empty pages.
     const empty = !b.pages || b.pages.every((p) => !p || p.length === 0);
-    if (empty && (b.pageCount | 0) > 0 && bookRequested !== key) {
-      bookRequested = key;
-      sendInput("bookreq:" + key + ":" + (b.pageCount | 0));
+    if (empty && (b.pageCount | 0) > 0 && !win.requested) {
+      win.requested = true;
+      sendInput("bookreq:" + win.serial + ":" + (b.pageCount | 0));
     }
-    renderBookPage(b);
+    renderBook(win);
   },
+  reopen: (win) => bringToFront(win.el),
   close: (win) => {
-    saveBookPageIfDirty();   // don't lose an edit to a stray ✕
+    saveBook(win);
     win.el.remove();
-    bookWin = null; bookSerial = 0; bookRequested = 0; bookPage = 0;
+    if (bookWin === win) bookWin = null;
   },
 });
-
-
-function buildBookWindow(b) {
+function buildBookWindow(b, serial) {
   const el = document.createElement("div");
   el.className = "gump-win book-win";
-  const title = document.createElement("div");
-  title.className = "gump-title";
-  const name = (b.title || "Book") + (b.author ? " · " + b.author : "");
-  const t = document.createElement("span");
-  t.textContent = name;
-  const x = document.createElement("span");
-  x.className = "gump-close"; x.textContent = "✕";
-  x.addEventListener("click", closeBook);
-  title.appendChild(t); title.appendChild(x);
-  el.appendChild(title);
-
-  const body = document.createElement("div");
-  body.className = "gump-body";
-  // Title/author editor — only meaningful on a writable book, and hidden
-  // otherwise so a read-only book looks exactly as it did.
-  const hdr = document.createElement("div");
-  hdr.className = "book-hdr";
-  const titleIn = document.createElement("input");
-  titleIn.className = "book-title-in"; titleIn.placeholder = "title"; titleIn.maxLength = 60;
-  const authorIn = document.createElement("input");
-  authorIn.className = "book-author-in"; authorIn.placeholder = "author"; authorIn.maxLength = 30;
-  const hdrSave = document.createElement("button");
-  hdrSave.type = "button"; hdrSave.className = "book-btn"; hdrSave.textContent = "Save title";
-  hdrSave.addEventListener("click", () => {
-    if (!bookSerial) return;
-    sendInput(`bookhdr:${bookSerial}:${titleIn.value}|${authorIn.value}`);
-  });
-  hdr.appendChild(titleIn); hdr.appendChild(authorIn); hdr.appendChild(hdrSave);
-  body.appendChild(hdr);
-  const text = document.createElement("div");
-  text.className = "book-text";
-  body.appendChild(text);
-  const edit = document.createElement("textarea");
-  edit.className = "book-edit"; edit.rows = 8; edit.spellcheck = false;
-  body.appendChild(edit);
-  const nav = document.createElement("div");
-  nav.className = "book-nav";
-  const prev = document.createElement("button");
-  prev.type = "button"; prev.className = "book-btn"; prev.textContent = "‹ Prev";
-  const label = document.createElement("span");
-  label.className = "book-pageno";
-  const next = document.createElement("button");
-  next.type = "button"; next.className = "book-btn"; next.textContent = "Next ›";
-  prev.addEventListener("click", () => {
-    if (bookPage > 0) { saveBookPageIfDirty(); bookPage--; renderBookPage(scene && scene.book); }
-  });
-  next.addEventListener("click", () => {
-    const bk = scene && scene.book;
-    const last = bk ? (bk.pageCount | 0) - 1 : 0;
-    if (bookPage < last) { saveBookPageIfDirty(); bookPage++; renderBookPage(bk); }
-  });
-  nav.appendChild(prev); nav.appendChild(label); nav.appendChild(next);
-  const save = document.createElement("button");
-  save.type = "button"; save.className = "book-btn book-save"; save.textContent = "Save page";
-  save.addEventListener("click", () => saveBookPageIfDirty(true));
-  nav.appendChild(save);
-  body.appendChild(nav);
-  el.appendChild(body);
-  el._text = text; el._label = label; el._prev = prev; el._next = next;
-  el._edit = edit; el._hdr = hdr; el._titleIn = titleIn; el._authorIn = authorIn;
-  el._save = save; el._name = t;
-
-  makeDraggable(el, title);
-  document.body.appendChild(el);
-  bookWin = el;
-  return el;
-}
-function renderBookPage(b) {
-  if (!bookWin || !b) return;
-  const count = b.pageCount | 0;
-  if (bookPage > count - 1) bookPage = Math.max(0, count - 1);
-  const lines = (b.pages && b.pages[bookPage]) || [];
+  const k = Math.min(BOOK_ART.k, Math.max(0.7, (window.innerWidth - 16) / BOOK_ART.w));
+  el.style.cssText = `--k:${k}`;
+  el.style.left = bookCascade.left + "px"; el.style.top = bookCascade.top + "px";
+  const make = (tag, cls, label) => {
+    const e = document.createElement(tag);
+    e.className = cls;
+    if (label) { e.title = label; e.setAttribute("aria-label", label); }
+    el.appendChild(e);
+    return e;
+  };
+  const art = make("img", "book-art"); art.src = "gump/510.png"; art.alt = ""; art.draggable = false;
+  const win = bookWin = { el, serial, book: b, spread: 0, edits: new Map(), sent: new Map(), head: null, requested: false, sides: [] };
   const rw = !!b.writable;
-  // The title bar is built once but the book can be renamed under it — a
-  // writable book's whole point — so refresh it here rather than leaving the
-  // name the book happened to have when the window opened.
-  bookWin._name.textContent = (b.title || "Book") + (b.author ? " · " + b.author : "");
-  bookWin._hdr.style.display = rw ? "flex" : "none";
-  bookWin._save.style.display = rw ? "" : "none";
-  bookWin._text.style.display = rw ? "none" : "";
-  bookWin._edit.style.display = rw ? "" : "none";
-  if (rw) {
-    bookWin._edit.value = lines.join("\n");
-    // Remember what the server gave us, so a page turn can tell a real edit
-    // from an untouched page and not send a pointless write.
-    bookWin._edit._server = bookWin._edit.value;
-    bookWin._titleIn.value = b.title || "";
-    bookWin._authorIn.value = b.author || "";
-  } else {
-    bookWin._text.textContent = lines.length ? lines.join("\n") : "(blank page)";
+  win.cover = make("div", "book-cover book-left");
+  const field = (cls, label, max) => {
+    const e = document.createElement(rw ? "input" : "div");
+    e.className = cls; e.setAttribute("aria-label", label);
+    if (rw) { e.maxLength = max; e.addEventListener("input", () => { win.head = [win.title.value, win.author.value]; }); }
+    win.cover.appendChild(e);
+    return e;
+  };
+  win.title = field("book-title-in", "Title", 60);
+  const by = document.createElement("div"); by.className = "book-by"; by.textContent = "by";
+  win.cover.appendChild(by);
+  win.author = field("book-author-in", "Author", 30);
+  for (const side of ["left", "right"]) {
+    const text = make(rw ? "textarea" : "div", "book-text book-" + side);
+    const no = make("div", "book-pageno book-" + side);
+    win.sides.push({ text, no, page: 0 });
+    if (!rw) continue;
+    text.spellcheck = false;
+    const typed = () => bookTyped(win, side === "left" ? 0 : 1);
+    text.addEventListener("input", (e) => { if (!e.isComposing) typed(); });
+    text.addEventListener("compositionend", typed);
   }
-  bookWin._label.textContent = "page " + (bookPage + 1) + " / " + Math.max(1, count);
-  bookWin._prev.disabled = bookPage <= 0;
-  bookWin._next.disabled = bookPage >= count - 1;
+  win.prev = make("button", "book-turn book-prev", "Previous page");
+  win.next = make("button", "book-turn book-next", "Next page");
+  for (const [btn, gump, step] of [[win.prev, 511, -1], [win.next, 512, 1]]) {
+    btn.type = "button";
+    btn.style.backgroundImage = `url(gump/${gump}.png)`;
+    btn.addEventListener("click", () => turnBook(win, win.spread + step));
+    btn.addEventListener("dblclick", () => turnBook(win, step < 0 ? 0 : lastSpread(win)));
+  }
+  const x = make("span", "gump-close book-close", "Close"); x.textContent = "✕";
+  x.addEventListener("click", closeBook);
+  makeDraggable(el, el);
+  document.body.appendChild(el);
+  playSfx(0x55);
+  return win;
 }
-// Write the current page back if the text differs from what the server sent.
-// `force` (the Save button) sends regardless, which is the escape hatch when a
-// write was silently refused and the local text now matches a stale copy.
-function saveBookPageIfDirty(force) {
-  const b = scene && scene.book;
-  if (!bookWin || !b || !b.writable || !bookSerial) return;
-  const ta = bookWin._edit;
-  if (!force && ta.value === ta._server) return;
-  ta._server = ta.value;
-  // The page is 1-based on the wire; an empty textarea still sends one blank
-  // line, which is how a page gets cleared.
-  const lines = ta.value.split("\n");
-  sendInput(`bookpage:${bookSerial}:${bookPage + 1}:${lines.join("|")}`);
+function lastSpread(win) { return (win.book.pageCount | 0) >> 1; }
+function bookPageText(win, page) {
+  return win.edits.get(page) ?? ((win.book.pages && win.book.pages[page - 1]) || []).join("\n");
+}
+function setBookText(el, value) {
+  if (el.tagName === "DIV") el.textContent = value;
+  else if (el.value !== value) el.value = value;
+}
+function renderBook(win) {
+  const b = win.book, count = b.pageCount | 0;
+  win.spread = Math.max(0, Math.min(win.spread, lastSpread(win)));
+  const [title, author] = win.head || [b.title || "", b.author || ""];
+  setBookText(win.title, title); setBookText(win.author, author);
+  win.cover.style.display = win.spread === 0 ? "" : "none";
+  win.sides.forEach((side, i) => {
+    side.page = win.spread * 2 + i;
+    const on = side.page >= 1 && side.page <= count;
+    side.text.style.display = side.no.style.display = on ? "" : "none";
+    if (!on) return;
+    setBookText(side.text, bookPageText(win, side.page));
+    side.text.setAttribute("aria-label", "Page " + side.page);
+    side.no.textContent = String(side.page);
+  });
+  win.prev.style.display = win.spread > 0 ? "" : "none";
+  win.next.style.display = win.spread < lastSpread(win) ? "" : "none";
+}
+function turnBook(win, spread) {
+  spread = Math.max(0, Math.min(spread, lastSpread(win)));
+  if (spread === win.spread) return;
+  saveBook(win);
+  win.spread = spread;
+  for (const side of win.sides) side.text.scrollTop = 0;
+  playSfx(0x55);
+  renderBook(win);
+}
+// The lines a page's text takes up, broken where the page is full as well as where
+// the player pressed Enter.
+let bookMeasure = null;
+function bookLines(text) {
+  if (!bookMeasure) {
+    bookMeasure = document.createElement("canvas").getContext("2d");
+    bookMeasure.font = "10.5px Georgia, serif";   // `.book-text` at a scale of 1
+  }
+  const fits = (s) => s.length <= BOOK_LINE_CHARS && bookMeasure.measureText(s).width <= BOOK_PAGE_W;
+  const out = [];
+  for (let line of text.split("\n")) {
+    while (!fits(line)) {
+      const chars = [...line];
+      let n = chars.length - 1;
+      while (n > 1 && !fits(chars.slice(0, n).join(""))) n--;
+      const head = chars.slice(0, n).join("");
+      const space = line[head.length] === " " ? head.length : head.lastIndexOf(" ");
+      out.push(space > 0 ? line.slice(0, space) : head);
+      line = space > 0 ? line.slice(space + 1) : line.slice(head.length);
+    }
+    out.push(line);
+  }
+  return out;
+}
+function bookTyped(win, i) {
+  const { text, page } = win.sides[i];
+  const caret = text.selectionStart, before = bookPageText(win, page), was = new Map(win.edits);
+  let carry = text.value, at = page;
+  while (at <= (win.book.pageCount | 0)) {
+    const lines = bookLines(carry);
+    if (lines.length <= BOOK_LINES) { win.edits.set(at, carry); carry = null; break; }
+    win.edits.set(at, lines.slice(0, BOOK_LINES).join("\n"));
+    const next = at < (win.book.pageCount | 0) ? bookPageText(win, at + 1) : "";
+    carry = lines.slice(BOOK_LINES).join("\n") + (next ? "\n" + next : "");
+    at++;
+  }
+  if (carry !== null) {                 // the book is full
+    win.edits = was;
+    text.value = before;
+    text.setSelectionRange(Math.max(0, caret - 1), Math.max(0, caret - 1));
+    return;
+  }
+  if (at === page) return;              // it all fits here
+  const kept = win.edits.get(page).length;
+  if (caret <= kept) { renderBook(win); text.setSelectionRange(caret, caret); return; }
+  if (i === 1) turnBook(win, win.spread + 1); else renderBook(win);
+  const to = win.sides[1 - i].text, end = Math.min(caret - kept - 1, to.value.length);
+  to.focus(); to.setSelectionRange(Math.max(0, end), Math.max(0, end));
+}
+// Send what changed since it was last sent.
+function saveBook(win) {
+  if (!win.book.writable) return;
+  const bar = (s) => s.replace(/\|/g, "\u0001");   // `|` separates the fields
+  if (win.head && win.head.join("\n") !== win.headSent) {
+    win.headSent = win.head.join("\n");
+    sendInput(`bookhdr:${win.serial}:${win.head.map(bar).join("|")}`);
+  }
+  for (const [page, text] of win.edits) {
+    if (win.sent.get(page) === text) continue;
+    win.sent.set(page, text);
+    sendInput(`bookpage:${win.serial}:${page}:${bookLines(text).slice(0, BOOK_LINES).map(bar).join("|")}`);
+  }
 }
 
 // --- bulletin board (0x71) -----------------------------------------------
@@ -2501,7 +2532,7 @@ function requestMissingBBSummaries(scene, board) {
   }
 }
 function closeBBoard() {
-  if (bbSerial) dismissDialog("bboard", bbSerial);
+  if (bbSerial) closeDialog("bboard", bbSerial);
 }
 function buildBBoardWindow(b) {
   const { el, body } = makeWindowFrame({
@@ -2532,8 +2563,11 @@ function buildBBoardWindow(b) {
       addSysMessage("A bulletin post needs both a subject and a message.");
       return;
     }
-    sendInput(`bbpost:${bbSerial}:${replyTo}:${subject}|${lines.join("|")}`);
-    q(".bb-subject").value = ""; q(".bb-lines").value = "";
+    // `|` separates the texts; the server side turns U+0001 back into one.
+    sendInput(`bbpost:${bbSerial}:${replyTo}:${[subject, ...lines].map((s) => s.replace(/\|/g, "\u0001")).join("|")}`);
+    // The server may refuse (it makes a poster wait) and says so only in words,
+    // so the text stays until a new message shows up on the board.
+    el._posted = { subject, known: new Set((scene.bboard?.summaries || []).map((m) => m.serial)) };
   };
   q(".bb-post").addEventListener("click", () => post(0));
   q(".bb-reply").addEventListener("click", () => {
@@ -2549,27 +2583,33 @@ function buildBBoardWindow(b) {
 function renderBBoard(win, b) {
   const el = win.el;
   const list = el.querySelector(".bb-list");
+  const posted = el._posted;
+  if (posted && (b.summaries || []).some((m) => m.subject === posted.subject && !posted.known.has(m.serial))) {
+    el._posted = null;
+    for (const c of [".bb-subject", ".bb-lines"]) el.querySelector(c).value = "";
+  }
   list.innerHTML = (b.summaries || []).map((m) => {
     // A reply is indented under whatever it answers; the wire gives us the
     // parent serial, not a tree, so one level of indent is all it supports.
     const reply = (m.parent >>> 0) !== 0;
     return `<div class="bb-row${reply ? " reply" : ""}${(m.serial >>> 0) === bbSelected ? " sel" : ""}"`
       + ` data-serial="${m.serial >>> 0}">`
-      + `<span class="bb-subj">${reply ? "↳ " : ""}${m.subject || "(no subject)"}</span>`
-      + `<span class="bb-meta">${m.poster || ""} · ${m.datetime || ""}</span></div>`;
+      + `<span class="bb-subj">${reply ? "↳ " : ""}${esc(m.subject || "(no subject)")}</span>`
+      + `<span class="bb-meta">${esc(m.poster || "")} · ${esc(m.datetime || "")}</span></div>`;
   }).join("") || '<div class="bb-empty">(no messages)</div>';
   const bodyEl = el.querySelector(".bb-body");
-  const msg = b.message;
+  const msg = b.message && (b.message.serial >>> 0) === bbSelected ? b.message : null;
   bodyEl.textContent = msg
     ? `${msg.subject}\n${msg.poster} · ${msg.datetime}\n\n${msg.body}`
     : "(select a message)";
 }
 registerDialog({
   id: "bboard",
+  open: "seq",
+  seq: (b) => b.openSeq,
   source: (scene) => (scene && scene.bboard ? [scene.bboard] : []),
   key: (b) => b.serial >>> 0,
   sig: (b) => JSON.stringify([b.name, b.summaries, b.message]),
-  dismiss: "session",
   build: (b, { key }) => { bbSerial = key; bbSelected = 0; return buildBBoardWindow(b); },
   update: (win, b) => renderBBoard(win, b),
   close: (win) => {

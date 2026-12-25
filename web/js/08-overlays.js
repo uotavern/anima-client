@@ -1222,7 +1222,7 @@ function updateMoveDebug(s) {
     .slice(-3);
   let html = `<div>server (${p.x}, ${p.y}, ${p.z})</div>`
     + `<div>eased (${fmt(self && self.rx)}, ${fmt(self && self.ry)}, ${fmt(self && self.rz)})</div>`;
-  for (const n of notes) html += `<div class="mdbg-note">${n.text}</div>`;
+  for (const n of notes) html += `<div class="mdbg-note">${esc(n.text)}</div>`;
   el.innerHTML = html;
 }
 // ---- journal tabs, colour and timestamps ----

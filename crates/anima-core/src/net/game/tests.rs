@@ -2287,6 +2287,27 @@ fn book_data_fills_pages() {
 }
 
 #[test]
+fn a_book_is_read_as_utf8_and_each_opening_counts() {
+    let mut w = World::new();
+    let mut h = PacketWriter::new();
+    h.u8(0x93).u32(0x55).u8(1).u8(0).u16(1);
+    h.fixed_ascii("Tome", 60).fixed_ascii("Sage", 30);
+    let header = h.into_vec();
+    apply_packet(&mut w, &header);
+    let mut p = PacketWriter::new();
+    p.u8(0x66).u16(0).u32(0x55).u16(1).u16(1).u16(1);
+    p.bytes("안녕\0".as_bytes());
+    let mut frame = p.into_vec();
+    frame[2] = frame.len() as u8;
+    assert!(apply_packet(&mut w, &frame));
+    assert_eq!(w.book.as_ref().unwrap().pages[0], ["안녕"]);
+
+    let first = w.book_open_seq;
+    apply_packet(&mut w, &header);
+    assert_eq!(w.book_open_seq, first + 1, "the same book, opened again");
+}
+
+#[test]
 fn typed_animation_stores_kind_action_and_mode() {
     let mut w = World::new();
     // 0xE2 NewMobileAnimation: serial 0xDEAD_BEEF, AnimationType::Emote (7),
@@ -4622,6 +4643,24 @@ fn bulletin_board_open_sets_name_and_serial() {
     assert_eq!(board.serial, 0xB0A2D);
     assert_eq!(board.name, "Trade Board");
     assert!(board.summaries.is_empty());
+}
+
+#[test]
+fn a_deleted_bulletin_message_leaves_the_board() {
+    let mut w = World::new();
+    let mut open = PacketWriter::new();
+    open.u8(0x71).u16(0).u8(0).u32(0xB0A2D);
+    open.fixed_ascii("Trade Board", 22);
+    apply_packet(&mut w, &patch_len(open.into_vec()));
+    let mut line = PacketWriter::new();
+    line.u8(0x71).u16(0).u8(1).u32(0xB0A2D).u32(3).u32(0);
+    push_str8(&mut line, "Bob");
+    push_str8(&mut line, "Shields");
+    push_str8(&mut line, "Jul 2");
+    apply_packet(&mut w, &patch_len(line.into_vec()));
+    assert_eq!(w.bulletin_board.as_ref().unwrap().summaries.len(), 1);
+    w.remove(3);
+    assert!(w.bulletin_board.unwrap().summaries.is_empty());
 }
 
 #[test]

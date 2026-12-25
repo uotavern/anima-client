@@ -792,3 +792,27 @@ this turned up:
 - A party member out of sight became "Member". The last name heard is kept.
 
 Not checked: decorating and co-owners in a house, and item text entry in dialogs.
+
+## Books, bulletin boards and house design (2026-12-25)
+
+On a live local shard: a book written, closed and read again; a board posted to, read,
+refused and cleaned up; a customizable house bought, edited and committed; a dialog with
+a text box. What this turned up:
+
+- A book or board closed once did not open again while it was the last one the server
+  had shown. Each opening is counted now (`openSeq`), and a new one opens the window.
+- A page written and turned away from looked empty again, because the server never
+  confirms a page. The book keeps what was written while it is open. Text past the
+  eighth line goes on to the next page; it used to be cut off without a word.
+- Korean in a book came back garbled: pages are UTF-8 and were read byte by byte.
+- `|` in a book or a post split the line there.
+- The book is drawn as ClassicUO's, on its own art, two pages at a time.
+- A post's subject and poster went into the page as HTML. They are text now.
+- A deleted post stayed in the list, and a refused one lost its text.
+- Committing a house design opened a browser prompt that froze the game until it was
+  answered. The server asks the same question itself, with the price.
+- Dialogs no longer have an empty strip beside or above their panel.
+
+Not checked: adding a co-owner that the server accepts (both test characters share an
+account), read-only books with real text, and the installed apps. Clearing a design and
+naming a map marker still use a browser prompt.

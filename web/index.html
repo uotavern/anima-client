@@ -894,39 +894,40 @@
       #pt-invite-prompt .pt-itext { font-size: 12px; color: #e6eaa0; margin-bottom: 6px; }
       #pt-invite-prompt .pt-irow { display: flex; gap: 6px; }
       /* ---- book reader (0x93/0xD4 + 0x66) ---- */
-      .book-win { top: 70px; left: 240px; width: 340px; }
+      .book-win {
+        width: calc(420px * var(--k)); height: calc(279px * var(--k)); --k: 1.5;
+        background: none; border: 0; box-shadow: none; cursor: move;
+        font: calc(10.5px * var(--k))/calc(20px * var(--k)) Georgia, serif; color: #2b1d0e;
+      }
+      .book-win > * { position: absolute; box-sizing: border-box; }
+      .book-art { inset: 0; width: 100%; height: 100%; background: #c8ab78; border-radius: 6px; }
+      .book-left { left: calc(38px * var(--k)); }
+      .book-right { left: calc(223px * var(--k)); }
       .book-text {
-        min-height: 220px; max-height: 50vh; overflow-y: auto;
-        white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5;
-        color: #e8e0cf; font-size: 13px; padding: 4px 2px;
+        top: calc(34px * var(--k)); width: calc(162px * var(--k)); height: calc(162px * var(--k));
+        margin: 0; padding: 0; border: 0; outline: none; resize: none; background: none;
+        font: inherit; color: inherit; white-space: pre-wrap; overflow-wrap: anywhere;
+        overflow-y: auto; scrollbar-width: none; cursor: text; user-select: text;
       }
-      /* Authoring: same parchment palette as .book-text so an editable page
-         reads as the page, not as a form dropped on top of it. */
-      .book-edit {
-        display: block; width: 100%; box-sizing: border-box; resize: vertical;
-        min-height: 150px; padding: 10px 12px; border: 0; outline: none;
-        font: inherit; line-height: 1.5; white-space: pre-wrap;
-        background: rgba(20, 26, 34, .6); color: #d7cfa8;
+      .book-win textarea:focus, .book-cover input:focus { background: rgba(255, 250, 230, .35); }
+      .book-pageno { top: calc(200px * var(--k)); width: calc(156px * var(--k)); text-align: center; pointer-events: none; }
+      .book-cover { top: calc(56px * var(--k)); width: calc(156px * var(--k)); }
+      .book-cover input, .book-cover .book-title-in, .book-cover .book-author-in {
+        display: block; width: 100%; box-sizing: border-box; padding: 0 2px; border: 0; outline: none;
+        background: none; font: inherit; color: inherit; overflow-wrap: anywhere;
       }
-      .book-hdr { display: flex; gap: 6px; padding: 6px 8px 0; }
-      .book-hdr input {
-        flex: 1; min-width: 0; font: inherit; font-size: 12px; padding: 3px 6px;
-        border-radius: 4px; border: 1px solid #34404f;
-        background: rgba(20, 26, 34, .6); color: #d7cfa8;
+      .book-cover input { border-bottom: 1px dashed rgba(43, 29, 14, .4); }
+      .book-by { margin: calc(14px * var(--k)) 2px calc(4px * var(--k)); font-style: italic; }
+      .book-turn {
+        top: 0; width: calc(64px * var(--k)); height: calc(36px * var(--k)); padding: 0; border: 0;
+        background: none center / 100% 100% no-repeat; cursor: pointer;
       }
-      .book-hdr input:focus { outline: none; border-color: #4a90d9; }
-      .book-nav {
-        display: flex; align-items: center; justify-content: space-between; gap: 8px;
-        margin-top: 8px; border-top: 1px solid #2a2f37; padding-top: 8px;
+      .book-prev { left: 0; }
+      .book-next { left: calc(356px * var(--k)); }
+      .book-close {
+        right: 4px; bottom: 4px; width: 22px; height: 22px; line-height: 22px; text-align: center;
+        font-family: system-ui; font-size: 13px; color: #f3e6c8; background: rgba(43, 29, 14, .75); border-radius: 50%;
       }
-      .book-pageno { color: #8a929c; font-size: 11px; }
-      .book-btn {
-        cursor: pointer; font-size: 12px; color: #cfe3ff;
-        background: rgba(138, 180, 248, .14); border: 1px solid #2a4a78;
-        border-radius: 4px; padding: 4px 10px;
-      }
-      .book-btn:hover:not(:disabled) { background: rgba(138, 180, 248, .28); }
-      .book-btn:disabled { opacity: .4; cursor: default; }
       /* Grid mode sizes to exactly 4 columns (4×44 + 3×4 gap + 2×8 padding +
          2×1 border = 206) so there is no dead gutter to the right of the cells;
          authentic mode overrides this inline with the gump-art width. */

@@ -85,6 +85,12 @@ pub(super) fn parse_house_design_command(body: &str) -> Option<Action> {
     Some(Action::HouseDesign(cmd))
 }
 
+/// `|` separates the texts of a command, so the page sends one the player typed
+/// as U+0001.
+fn unbar(text: &str) -> String {
+    text.replace('\u{1}', "|")
+}
+
 /// Parse a `cmd:arg` input line into an [`Action`]. Supported:
 /// `walk:<dir>:<run>` · `run:<dir>` · `say:<text>` (plus the same-shaped
 /// `whisper:` / `yell:` / `emote:` / `guild:` / `alliance:`, which differ only
@@ -394,8 +400,8 @@ pub(super) fn parse_command(body: &str) -> Option<Action> {
             let reply_to = parse_serial(p.next()?)?;
             let rest = p.next()?;
             let mut parts = rest.split('|');
-            let subject = parts.next()?.to_string();
-            let lines: Vec<String> = parts.map(str::to_string).collect();
+            let subject = unbar(parts.next()?);
+            let lines: Vec<String> = parts.map(unbar).collect();
             if subject.is_empty() || lines.is_empty() {
                 return None;
             }
@@ -432,8 +438,8 @@ pub(super) fn parse_command(body: &str) -> Option<Action> {
             let (title, author) = rest.split_once('|').unwrap_or((rest, ""));
             Some(Action::BookHeaderChange {
                 serial: parse_serial(serial)?,
-                title: title.to_string(),
-                author: author.to_string(),
+                title: unbar(title),
+                author: unbar(author),
             })
         }
         // bookpage:<serial>:<page>:<line>|<line>|… — 0x66, page is 1-based.
@@ -447,7 +453,7 @@ pub(super) fn parse_command(body: &str) -> Option<Action> {
             Some(Action::BookPageWrite {
                 serial,
                 page,
-                lines: lines.split('|').map(str::to_string).collect(),
+                lines: lines.split('|').map(unbar).collect(),
             })
         }
         // mapedit:<serial> — toggle a map between view and edit mode (0x56 cmd 6).
@@ -1005,6 +1011,21 @@ mod command_tests {
         // Missing coordinates must not silently become a pin at the origin.
         assert!(parse_command("mappin:0x40001111:12").is_none());
         assert!(parse_command("mappindel:0x40001111").is_none());
+    }
+
+    #[test]
+    fn typed_bars_stay_in_their_line() {
+        let Some(Action::BookPageWrite { lines, .. }) = parse_command("bookpage:5:1:a\u{1}b|c")
+        else {
+            panic!("a page write");
+        };
+        assert_eq!(lines, ["a|b", "c"]);
+        let Some(Action::BulletinPost { subject, lines, .. }) =
+            parse_command("bbpost:5:0:x\u{1}y|a\u{1}b")
+        else {
+            panic!("a post");
+        };
+        assert_eq!((subject.as_str(), lines), ("x|y", vec!["a|b".to_string()]));
     }
 
     #[test]

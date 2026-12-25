@@ -449,7 +449,7 @@ pub fn build_scene(
     // consumer until the posting verbs existed.
     let bboard = serde_json::to_string(&match s.world.bulletin_board.as_ref() {
         Some(b) => json!({
-            "serial": b.serial, "name": b.name,
+            "serial": b.serial, "name": b.name, "openSeq": s.world.bulletin_open_seq,
             "summaries": b.summaries.iter().map(|m| json!({
                 "serial": m.serial, "parent": m.parent, "poster": m.poster,
                 "subject": m.subject, "datetime": m.datetime,
