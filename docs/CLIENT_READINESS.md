@@ -12,7 +12,7 @@ suite or an exhausted historical gaps list does not establish product readiness.
 | Accounts and servers | Multiple profiles, optional OS passwords, restart persistence, cache accuracy | Library/browser UI and OS-vault lifecycle checks passed, including restart reuse and deletion (Windows CI 34711822404, v0.7.0 source 10aa945). Writes stage profile data and attempt vault rollback on reported failures. Current source adds worlds export, preview/merge import and exact-original recovery. An isolated macOS app verified recovery, actual file import/export and duplicate-free reimport for two servers and three accounts. Windows interactive UI and installed-release checks remain. See LOGIN_PROFILES.md and NATIVE_BACKUP_VERIFICATION.md. |
 | Connection lifecycle | Bounded waits, cancellation, accurate progress, reconnect after failure without stale world/input | Native cancel/deadlines, serialized scene polling, interruption UI and WASM callback isolation implemented. Loopback protocol fixtures, stale-cancel HTTP checks and Chrome outage/recovery verified. Missed native login-frame transitions now use a stable per-connection ID and reload once before assigning a new world. Input is bound at HTTP acceptance and queue consumption; character prompts and sound SSE are also isolated. Regressions cover identical player serials on different connections, pending actions and stale replies. Live-shard disconnect and re-entry were checked in Chrome on 2026-12-25 (last section); the installed apps remain. |
 | Core gameplay | Live movement/pathing, combat/casting/targeting, inventory/trade/vendor, chat/party, character creation/deletion | Historical ServUO evidence in TESTING/DESIGN/CLASSICUO_GAPS; current-build end-to-end audit still required. |
-| Interface and accessibility | Usable default layout, keyboard/focus, resizing/scaling, readable feedback, no debug-only dead ends | Basic login now asks only for account name/password after server selection, with optional saving and folded management. Browser layout/save-dialog checks passed. Actual v0.8.1 Mac installer reached this login screen; further native interaction was interrupted. Renderer regressions cover native-select Enter, profile readiness and in-flight submission locks. Wider keyboard/accessibility and game-window audit remains. |
+| Interface and accessibility | Usable default layout, keyboard/focus, resizing/scaling, readable feedback, no debug-only dead ends | Game windows work from the keyboard (last section). Basic login now asks only for account name/password after server selection, with optional saving and folded management. Browser layout/save-dialog checks passed. Actual v0.8.1 Mac installer reached this login screen; further native interaction was interrupted. Renderer regressions cover native-select Enter, profile readiness and in-flight submission locks. Wider keyboard/accessibility and game-window audit remains. |
 | Settings and state | Reliable persistence, recovery from corrupt data, useful backup/restore, isolation across characters/windows | Desktop configuration recovery and Chrome preference recovery/reload passed. Renderer preferences validate data, preserve originals and migrate into one atomic record including geometry. Headless tests cover malformed geometry, restore/defaults and concurrent-window saves. A current macOS source build verified settings-file import/reload, actual export contents, previous-copy restore and separately named repeat downloads. Full app restart, Windows UI and actual game-window resizing remain; see CLIENT_SETTINGS.md and NATIVE_BACKUP_VERIFICATION.md. Character-specific window geometry now has automated identity/backup checks and an isolated real-browser two-character save/reload verification. Native installed-app character switching and the broader session/window-isolation audit remain. |
 | Reliability and performance | No stale callbacks, clear disconnect/crash behavior, bounded resources, responsive long sessions | Connection/session races, pending audio, corrupt profile/settings handling and bounded sound loading have automated and selected runtime evidence. Texture/animation retention and retry have Chrome/WebGL evidence. World-map caches now identify resource folders and source metadata and reject corrupt records. Light-mask retry/retention and native light allocation bounds are implemented; stock-light tests passed. Latest local gate: 374 renderer tests / 1867 assertions. A renderer travel soak on a live shard is recorded in the last section. Hours-long sessions, remaining native graphics caches and crash audits remain. See AUDIO_PERFORMANCE.md and GRAPHICS_CACHE.md. |
 | Delivery | Versioned Mac/Windows installers containing current features, install/run checks, honest release notes and download links | Immutable v0.8.3 (`c55d882`) passed all source, bundle and actual installer checks in run 34732482083. Both local downloads matched manifests and checksums; the Mac app copy passed signature, notarization and Gatekeeper checks. Candidate remains a draft. Mac installed-app login controls, optional-save prompt and one-time failure/retry have partial runtime evidence. Successful gameplay and Windows interaction remain unverified; public v0.6.0 is unchanged. |
@@ -663,3 +663,26 @@ its login page. Memory is the JavaScript heap after a forced collection.
   five times: no growth, and no sprites left behind.
 
 These runs lasted minutes, not hours, and used neither installed app.
+
+## Game windows from the keyboard (2026-12-25)
+
+Checked in headless Chrome on a live local shard, with real key and mouse events.
+
+- A button, checkbox or slider pressed with the mouse kept the keyboard, so the
+  walk keys and shortcuts were dead until the next click on the world. It now
+  gives the keys back.
+- Esc closed windows in a fixed order and left options, about, the books and
+  the ignore list open. It now cancels a target cursor first, as ClassicUO does,
+  then closes the front panel.
+- F6 enters the windows, Tab goes round inside one, Enter or Space presses a
+  control and Esc closes. 16 windows were walked this way: each could be entered
+  and closed, and every control has a name. A book in the backpack was opened
+  without the mouse. ClassicUO has no equivalent; this is our own addition.
+- Options, the paperdoll, skills, the spellbook and other panels could open behind
+  another window; they open in front.
+- On a shard without property lists, tooltips stayed at "…". They now show the
+  mobile's name or the item's tile name.
+
+Not checked: a screen reader, the installed apps, and server dialogs, shops,
+trades and the house editor by keyboard on a live shard. The world itself still
+needs a mouse for anything the target and attack keys do not reach.

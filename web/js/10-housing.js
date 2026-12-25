@@ -237,6 +237,14 @@ function renderHouseDesignFloors() {
   hdesignToolbar(row);
   if (focusedFloor) (row.querySelector(`[data-floor="${focusedFloor}"]`) || row.querySelector("button"))?.focus();
 }
+// Put the piece or eraser down; true when one was in hand.
+function clearHouseDesignTool() {
+  if (!hdesignWin) return false;
+  const had = !!hdesignPiece || hdesignEraser;
+  hdesignPiece = null; hdesignEraser = false; hdesignWin.eraserCb.checked = false;
+  clearHouseDesignGhost(); renderHouseDesignPicker(); hdesignStatus("Tool cleared. Your working design is unchanged.");
+  return had;
+}
 function closeHouseDesignWindow() {
   if (hdesignWin) { hdesignWin.el.remove(); hdesignWin = null; }
   hdesignSerial = null; hdesignGeneration++; clearTimeout(hdesignPendingTimer); hdesignPending = null; hdesignBusy = false;
@@ -254,7 +262,7 @@ function buildHouseDesignWindow(hd) {
   closeButton.setAttribute("aria-label", "Exit house design"); closer.appendChild(closeButton);
   el.addEventListener("keydown", (e) => {
     e.stopPropagation(); // editor navigation must never walk, cast or open chat
-    if (e.key === "Escape") { hdesignPiece = null; hdesignEraser = false; hdesignWin.eraserCb.checked = false; clearHouseDesignGhost(); renderHouseDesignPicker(); hdesignStatus("Tool cleared. Your working design is unchanged."); }
+    if (e.key === "Escape") clearHouseDesignTool();
   });
   body.innerHTML =
     '<p class="hdesign-help">Choose a piece, then click your foundation. Commit opens the server confirmation; a request alone does not save the house.</p><div class="hdesign-tabs" aria-label="Piece category">' + HDESIGN_MODES.map((m) =>

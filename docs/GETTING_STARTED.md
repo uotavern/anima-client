@@ -35,6 +35,20 @@ has focused on ServUO. Shards with custom protocols or assets may need additiona
 compatibility work. Confirm that your shard permits this client; use automation
 only where the shard permits it.
 
+## Use windows from the keyboard
+
+Press **F6** to go into the front window, and again for the next one. **Tab**
+moves between its controls and **Enter** or **Space** presses one; in a bag this
+uses the item. **Esc** closes the window you are in, and **Shift+F6** returns to
+the game and leaves it open. In a text field, the first Esc only leaves the field.
+
+From the game itself, Esc first cancels a target cursor, then closes the front
+panel (paperdoll, skills, spellbook, options, map and similar). Bags and the
+status sheet stay open.
+
+If you have a macro on F6, your macro runs instead. Add a macro with the action
+**keyboard: next window** to use another key.
+
 ## Find an item in a bag
 
 Choose **Grid** under an open bag to separate overlapping items. Type part of a
