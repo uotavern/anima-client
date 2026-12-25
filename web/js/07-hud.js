@@ -450,9 +450,9 @@ function wmSetFreeView(on) {
   wmPan = { x: 0, y: 0 };
   drawWorldmap();
 }
-function wmGotoLocation() {
+async function wmGotoLocation() {
   const [cx, cy] = wmCenterTile();
-  const raw = window.prompt("Go to location — x, y:", cx + ", " + cy);
+  const raw = await askPlayer("Go to location (x, y)", { value: cx + ", " + cy, ok: "Go" });
   if (raw === null) return;
   const m = /^\s*(-?\d+)\s*[, ]\s*(-?\d+)\s*$/.exec(raw);
   if (!m) { addSysMessage("Go to: expected two numbers, e.g. 1420, 1690"); return; }
@@ -464,12 +464,13 @@ function wmGotoLocation() {
   drawWorldmap();
 }
 // ClassicUO's AddMarkerOnPlayer — the one marker you place without aiming.
-function wmAddMarkerOnPlayer() {
-  const p = scene && scene.player;
-  if (!p) return;
-  const name = window.prompt(`Marker at (${p.x}, ${p.y}) — name:`, "");
+async function wmAddMarkerOnPlayer() {
+  if (!scene || !scene.player) return;
+  // Where the player stands now, not where they walk to while naming it.
+  const { x, y } = scene.player, map = facetHere();
+  const name = await askPlayer(`Name of the marker at ${x}, ${y}`, { value: "", ok: "Add" });
   if (name === null) return;
-  wmMarkers.push({ x: p.x | 0, y: p.y | 0, name: name.trim(), map: facetHere() });
+  wmMarkers.push({ x: x | 0, y: y | 0, name: name.trim(), map });
   saveMarkers(); drawWorldmap();
 }
 
@@ -577,8 +578,8 @@ function renderMarkersManager() {
       wmPan = { x: 0, y: 0 };
       drawWorldmap();
     }));
-    row.appendChild(btn("✎", "rename", () => {
-      const name = window.prompt("Marker name:", mk.name || "");
+    row.appendChild(btn("✎", "rename", async () => {
+      const name = await askPlayer("Marker name", { value: mk.name || "", ok: "Rename" });
       if (name === null) return;
       mk.name = name.trim();
       saveMarkers(); renderMarkersManager(); drawWorldmap();
@@ -852,11 +853,11 @@ function drawWorldmap() {
 }
 // Add / remove markers at a canvas point (double-click adds, shift-click removes
 // the nearest one within ~10px).
-function wmAddMarkerAt(sx, sy, w, h) {
-  const [wx, wy] = wmScreenToWorld(sx, sy, w, h);
-  const name = window.prompt(`Marker at (${wx}, ${wy}) — name:`, "");
+async function wmAddMarkerAt(sx, sy, w, h) {
+  const [wx, wy] = wmScreenToWorld(sx, sy, w, h), map = facetShown();
+  const name = await askPlayer(`Name of the marker at ${wx}, ${wy}`, { value: "", ok: "Add" });
   if (name === null) return;
-  wmMarkers.push({ x: wx, y: wy, name: name.trim(), map: facetShown() });
+  wmMarkers.push({ x: wx, y: wy, name: name.trim(), map });
   saveMarkers(); drawWorldmap();
 }
 function wmRemoveMarkerNear(sx, sy, w, h) {

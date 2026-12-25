@@ -1809,13 +1809,29 @@ function buildMapWindow(serial) {
     cls: "map-win", title: "Map", cascade: mapCascade,
     onClose: () => closeMapWindow(serial),
   });
-  body.innerHTML = '<div class="map-tools">'
-    + '<button class="map-edit">Edit</button>'
-    + '<button class="map-clear">Clear pins</button>'
-    + '<span class="map-hint"></span></div>'
-    + '<div class="map-canvas"></div>';
+  // ClassicUO `MapGump`: the map on a parchment panel, its buttons above and below.
+  const panel = document.createElement("div");
+  panel.className = "map-panel";
+  const back = document.createElement("div");
+  gumpPanel(back, 0x1432);
+  back.classList.add("map-back");
+  panel.appendChild(back);
+  const button = (cls, gump, label) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = cls; b.title = label; b.setAttribute("aria-label", label);
+    const img = document.createElement("img");
+    img.src = `gump/${gump}.png`; img.alt = label; img.draggable = false;
+    b.appendChild(img); panel.appendChild(b);
+  };
+  button("map-edit", 0x1398, "Plot course");
+  button("map-done", 0x1399, "Stop plotting");
+  button("map-clear", 0x139A, "Clear course");
+  const box = document.createElement("div");
+  box.className = "map-canvas";
+  panel.appendChild(box);
+  body.appendChild(panel);
   const canvas = el.querySelector(".map-canvas");
-  el.querySelector(".map-edit").addEventListener("click", () => sendInput("mapedit:" + serial));
+  for (const cls of [".map-edit", ".map-done"]) el.querySelector(cls).addEventListener("click", () => sendInput("mapedit:" + serial));
   el.querySelector(".map-clear").addEventListener("click", () => sendInput("mappinclr:" + serial));
   // Click empty parchment to drop a pin; click a pin to remove it. Coordinates
   // are the map's own pixel space, which is exactly what the canvas is sized
@@ -1827,7 +1843,7 @@ function buildMapWindow(serial) {
       const i = pin.dataset.index | 0;
       // Index 0 is the chest on a decoded treasure map and ServUO's
       // `RemovePin` refuses it; say so instead of sending a silent no-op.
-      if (i === 0) { addSysMessage("The treasure pin cannot be removed."); return; }
+      if (i === 0) { addSysMessage("The first pin cannot be removed."); return; }
       sendInput(`mappindel:${serial}:${i}`);
       return;
     }
@@ -1850,7 +1866,7 @@ function buildMapWindow(serial) {
 // treasure/chest pin (ServUO `MapItem.RemovePin` refuses to remove it) —
 // drawn with the `.chest` variant so it reads as the goal.
 function mapSignature(m) {
-  return JSON.stringify([m.gumpArt, m.w, m.h, m.pins, m.editable]);
+  return JSON.stringify([m.gumpArt, m.w, m.h, m.pins, m.editable, m.facet, m.bounds]);
 }
 function renderMapWindow(win, m) {
   const w = m.w | 0, h = m.h | 0;
@@ -1859,22 +1875,23 @@ function renderMapWindow(win, m) {
   c.style.height = h + "px";
   c._editable = !!m.editable;
   c.classList.toggle("editing", !!m.editable);
-  const tools = win.el.querySelector(".map-tools");
-  if (tools) {
-    tools.querySelector(".map-edit").classList.toggle("on", !!m.editable);
-    tools.querySelector(".map-hint").textContent = m.editable
-      ? "click to add a pin · click a pin to remove"
-      : "";
-  }
-  c.innerHTML = `<img class="map-bg" src="gump/${m.gumpArt | 0}.png" alt=""`
-    + ` onerror="this.onerror=null;this.style.display='none'">`;
+  win.el.querySelector(".map-panel").classList.toggle("editing", !!m.editable);
+  const b = m.bounds || {}, n = (v) => v | 0;
+  c.innerHTML = `<img class="map-bg" alt="" src="itemmap.png?facet=${n(m.facet)}&x1=${n(b.minX)}&y1=${n(b.minY)}&x2=${n(b.maxX)}&y2=${n(b.maxY)}&w=${w}&h=${h}"`
+    + ` onerror="this.onerror=null;this.style.display='none'">`
+    + '<svg class="map-course"></svg>'
+    + `<img class="map-compass" src="gump/${n(m.gumpArt)}.png" alt="" onerror="this.style.display='none'">`;
+  // The pins are a course: ClassicUO joins them in order.
+  c.querySelector(".map-course").innerHTML = (m.pins || []).length < 2 ? "" :
+    `<polyline points="${m.pins.map((p) => n(p[0]) + "," + n(p[1])).join(" ")}"/>`;
   (m.pins || []).forEach((p, i) => {
     const pin = document.createElement("div");
     pin.className = "map-pin" + (i === 0 ? " chest" : "");
     pin.dataset.index = i;
     pin.style.left = (p[0] | 0) + "px";
     pin.style.top = (p[1] | 0) + "px";
-    pin.title = i === 0 ? "treasure" : ("pin " + i);
+    pin.title = "pin " + (i + 1);
+    pin.textContent = String(i + 1);
     c.appendChild(pin);
   });
 }

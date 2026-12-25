@@ -713,7 +713,7 @@ pub(super) fn open_book(world: &mut World, frame: &[u8]) -> PResult<()> {
 }
 
 /// 0xD4 OpenBookNew — the modern (variable-length) book header with length-prefixed
-/// UTF-8 title/author. `[id][len:u16][serial:u32][writable:u8][unk:u8][pageCount:u16]
+/// UTF-8 title/author. `[id][len:u16][serial:u32][1:u8][writable:u8][pageCount:u16]
 /// [titleLen:u16][title:utf8][authorLen:u16][author:utf8]`. Like 0x93 it sizes
 /// `pages` to `page_count`; content arrives via 0x66.
 pub(super) fn open_book_new(world: &mut World, frame: &[u8]) -> PResult<()> {
@@ -722,8 +722,8 @@ pub(super) fn open_book_new(world: &mut World, frame: &[u8]) -> PResult<()> {
     }
     let mut r = PacketReader::new(&frame[3..]); // skip id + 2-byte length
     let serial = r.u32()?;
+    r.skip(1)?; // always 1; ClassicUO reads it and then the real flag over it
     let writable = r.u8()? != 0;
-    r.skip(1)?; // unknown
     let page_count = r.u16()?;
     let title_len = r.u16()? as usize;
     let title = String::from_utf8_lossy(r.bytes(title_len)?)

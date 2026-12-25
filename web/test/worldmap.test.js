@@ -9,6 +9,14 @@
 const { newContext } = require("./harness.js");
 const { test, ok, eq, deepEq, near } = require("./run.js");
 
+// Answer the question window: a name, or null to cancel.
+async function reply(ctx, value) {
+  ctx.set("__v", value);
+  ctx.run('if (__v !== null) document.querySelector(".ask-win .prompt-input").value = __v; document.querySelector(__v === null ? ".ask-cancel" : ".ask-ok").click()');
+  await ctx.flush();
+  eq(ctx.run('document.querySelectorAll(".ask-win").length'), 0, "the question is gone");
+}
+
 function wmCtx({ x = 1420, y = 1690 } = {}) {
   const ctx = newContext();
   ctx.mountPage();
@@ -116,27 +124,27 @@ test("the map follows the player while it is pinned", () => {
 
 // ── markers ────────────────────────────────────────────────────────────────
 
-test("a marker is placed at the tile under the click, not at the click", () => {
+test("a marker is placed at the tile under the click, not at the click", async () => {
   const ctx = wmCtx({ x: 1420, y: 1690 });
   ctx.run("wmOpts.flip = true; wmScale = 2; wmPan = { x: 0, y: 0 };");
-  ctx.answer.prompt = "  Britain bank  ";
   ctx.run(`wmAddMarkerAt(${W / 2 + 40}, ${H / 2 + 20}, ${W}, ${H})`);
+  await reply(ctx, "  Britain bank  ");
   const m = ctx.run("wmMarkers")[0];
   deepEq(toWorld(ctx, W / 2 + 40, H / 2 + 20), [m.x, m.y], "at the tile the click resolved to");
   eq(m.name, "Britain bank", "and the name is trimmed");
 });
 
-test("cancelling the name prompt places nothing", () => {
+test("cancelling the name prompt places nothing", async () => {
   const ctx = wmCtx();
-  ctx.answer.prompt = null;
   ctx.run(`wmAddMarkerAt(300, 200, ${W}, ${H})`);
+  await reply(ctx, null);
   eq(ctx.run("wmMarkers.length"), 0, "cancel is not an empty name");
 });
 
-test("an empty name is still a marker — it is a pin, not a label", () => {
+test("an empty name is still a marker — it is a pin, not a label", async () => {
   const ctx = wmCtx();
-  ctx.answer.prompt = "";
   ctx.run(`wmAddMarkerAt(300, 200, ${W}, ${H})`);
+  await reply(ctx, "");
   eq(ctx.run("wmMarkers.length"), 1, "placed");
   eq(ctx.run("wmMarkers")[0].name, "", "unlabelled");
 });
@@ -161,49 +169,49 @@ test("a click nowhere near a marker removes nothing", () => {
   eq(ctx.run("wmMarkers.length"), 1, "40px away is out of the 12px reach");
 });
 
-test("the player marker is placed on the player, whatever the map is looking at", () => {
+test("the player marker is placed on the player, whatever the map is looking at", async () => {
   const ctx = wmCtx({ x: 1420, y: 1690 });
   ctx.run("wmFree = { x: 100, y: 200 };");            // looking somewhere else entirely
-  ctx.answer.prompt = "home";
   ctx.run("wmAddMarkerOnPlayer()");
+  await reply(ctx, "home");
   deepEq([ctx.run("wmMarkers")[0].x, ctx.run("wmMarkers")[0].y], [1420, 1690], "on the player");
 });
 
 // ── go to ──────────────────────────────────────────────────────────────────
 
-test("go-to takes a coordinate, unpins the view and marks the destination", () => {
+test("go-to takes a coordinate, unpins the view and marks the destination", async () => {
   const ctx = wmCtx({ x: 1420, y: 1690 });
-  ctx.answer.prompt = "5290, 1176";
   ctx.run("wmGotoLocation()");
+  await reply(ctx, "5290, 1176");
   deepEq([ctx.run("wmFree.x"), ctx.run("wmFree.y")], [5290, 1176], "free view on the destination");
   deepEq([ctx.run("wmGoto.x"), ctx.run("wmGoto.y")], [5290, 1176], "…and a marker showing where");
   deepEq(toWorld(ctx, W / 2, H / 2), [5290, 1176], "which is what the centre now shows");
 });
 
-test("go-to accepts a space as well as a comma, and negative coordinates", () => {
+test("go-to accepts a space as well as a comma, and negative coordinates", async () => {
   for (const [raw, want] of [["1420 1690", [1420, 1690]], [" 12 , 34 ", [12, 34]],
                              ["-5,-9", [-5, -9]]]) {
     const ctx = wmCtx();
-    ctx.answer.prompt = raw;
     ctx.run("wmGotoLocation()");
+    await reply(ctx, raw);
     deepEq([ctx.run("wmFree.x"), ctx.run("wmFree.y")], want, `"${raw}"`);
   }
 });
 
-test("go-to says so rather than jumping somewhere arbitrary on nonsense", () => {
+test("go-to says so rather than jumping somewhere arbitrary on nonsense", async () => {
   const ctx = wmCtx({ x: 1420, y: 1690 });
-  ctx.answer.prompt = "britain";
   ctx.run("wmGotoLocation()");
+  await reply(ctx, "britain");
   eq(ctx.run("wmFree"), null, "the view did not move");
   ok(ctx.run("localJournal.some((l) => /expected two numbers/i.test(l.text))"),
      "and the player is told what it wanted");
 });
 
-test("cancelling go-to leaves the view alone", () => {
+test("cancelling go-to leaves the view alone", async () => {
   const ctx = wmCtx();
   ctx.run("wmPan = { x: 7, y: 7 };");
-  ctx.answer.prompt = null;
   ctx.run("wmGotoLocation()");
+  await reply(ctx, null);
   eq(ctx.run("wmFree"), null, "still pinned");
   deepEq([ctx.run("wmPan.x"), ctx.run("wmPan.y")], [7, 7], "and not re-centred");
 });

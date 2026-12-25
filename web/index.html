@@ -1082,41 +1082,27 @@
          own w×h box (set inline per-window, since it varies per map) owns the
          full body instead. */
       .map-win .gump-body { padding: 0; }
-      .map-canvas { position: relative; overflow: hidden; background: #000; }
-      /* Edit mode: the parchment becomes a click target, so say so. */
+      .map-panel { position: relative; padding: 31px 20px 30px 24px; }
+      .map-back { position: absolute; inset: 0; }
+      .map-panel button { position: absolute; left: 50%; transform: translateX(-50%); padding: 0; border: 0; background: none; cursor: pointer; }
+      .map-panel button img { display: block; }
+      .map-edit, .map-done { top: 5px; }
+      .map-clear { bottom: 7px; }
+      .map-panel:not(.editing) .map-done, .map-panel:not(.editing) .map-clear, .map-panel.editing .map-edit { display: none; }
+      .map-canvas { position: relative; overflow: hidden; background: #d9c08c; }
       .map-canvas.editing { cursor: crosshair; }
-      .map-canvas.editing .map-pin { cursor: pointer; }
-      .map-tools {
-        display: flex; align-items: center; gap: 6px;
-        padding: 4px 6px; border-bottom: 1px solid #2a3442;
-      }
-      .map-tools button {
-        font: inherit; font-size: 11px; padding: 2px 8px; border-radius: 4px;
-        border: 1px solid #34404f; background: rgba(22, 28, 38, .88); color: #c7d0dc;
-        cursor: pointer;
-      }
-      .map-tools button:hover { border-color: #4a90d9; color: #e6e9ee; }
-      /* Same amber as every other "this is live right now" affordance. */
-      .map-tools button.on {
-        border-color: #d9a441; background: rgba(58, 44, 16, .9); color: #ffdf9e;
-      }
-      .map-hint { font-size: 10px; color: #6b7280; }
-      .map-bg {
-        position: absolute; left: 0; top: 0; width: 100%; height: 100%;
-        image-rendering: pixelated; pointer-events: none;
-      }
+      .map-canvas.editing .map-pin { cursor: pointer; pointer-events: auto; }
+      .map-bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+      .map-course { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+      .map-course polyline { fill: none; stroke: #fff; stroke-width: 1; }
+      .map-compass { position: absolute; right: 0; bottom: 0; pointer-events: none; }
+      /* The pin's point is the middle of its art, as in ClassicUO. */
       .map-pin {
-        position: absolute; width: 9px; height: 9px; margin-left: -5px; margin-top: -5px;
-        border-radius: 50%; background: #ff3b3b; border: 1px solid #fff;
-        box-shadow: 0 0 3px rgba(0, 0, 0, .7); pointer-events: none;
+        position: absolute; width: 13px; height: 21px; margin: -10px 0 0 -6px; pointer-events: none;
+        background: url(gump/5019.png) no-repeat; color: #fff; font-size: 11px; line-height: 12px;
+        text-indent: -9px; text-shadow: 0 0 2px #000, 0 0 2px #000;
       }
-      /* Pin index 0 is the treasure/chest pin (ServUO `MapItem.RemovePin`
-         refuses to remove it) — drawn bigger and gold so it reads as the goal,
-         distinct from any player-added waypoint pins after it. */
-      .map-pin.chest {
-        width: 13px; height: 13px; margin-left: -7px; margin-top: -7px;
-        background: #ffd24a; border-color: #4a3400;
-      }
+      .map-canvas.editing .map-pin:hover { background-image: url(gump/5020.png); }
       /* ---- stack-split dialog (dragging an item stack, amount > 1) ---- */
       .split-win { width: 170px; z-index: 45; }
       .split-body { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
@@ -1171,6 +1157,9 @@
          a journal line; this is just the response box. Centered (no cursor
          position to anchor to — the server opens it unprompted). ---- */
       .prompt-win { width: 240px; z-index: 45; left: 50%; top: 38%; transform: translate(-50%, -50%); }
+      .ask-win { width: 280px; z-index: 60; left: 50%; top: 38%; transform: translate(-50%, -50%); }
+      .ask-win .gump-body { padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+      .ask-text { line-height: 1.5; overflow-wrap: anywhere; }
       .prompt-body { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
       .prompt-input { width: 100%; box-sizing: border-box; background: #14171c; color: #d6dae0;
         border: 1px solid #2a2f37; border-radius: 4px; padding: 5px 7px; font-size: 12px; }

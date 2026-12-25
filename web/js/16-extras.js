@@ -189,11 +189,11 @@ function wireSkillGroups() {
   const list = document.getElementById("sk-list");
   if (!list || list._groups) return;
   list._groups = true;
-  list.addEventListener("click", (e) => {
+  list.addEventListener("click", async (e) => {
     if (!settings.skillGroups) return;
     const act = e.target.dataset && e.target.dataset.act, head = e.target.closest(".sk-group");
     if (act === "new") {
-      const name = window.prompt("Group name:", "");
+      const name = await askPlayer("Group name", { value: "", ok: "Add" });
       if (name && name.trim() && skillGroups.length < 64) changeSkillGroups(() => skillGroups.push({ name: name.trim().slice(0, 64), ids: [] }));
       return;
     }
@@ -202,8 +202,8 @@ function wireSkillGroups() {
     if (!g) return;
     if (act === "delete") removeSkillGroup(i);
     else if (act === "rename") {
-      const name = window.prompt("Group name:", g.name);
-      if (name && name.trim()) changeSkillGroups(() => { g.name = name.trim().slice(0, 64); });
+      const name = await askPlayer("Group name", { value: g.name, ok: "Rename" });
+      if (name && name.trim() && skillGroups.includes(g)) changeSkillGroups(() => { g.name = name.trim().slice(0, 64); });
     } else changeSkillGroups(() => { g.shut = !g.shut; });
   });
   // Right-click a skill to move it. It must not reach the "close window" handler.

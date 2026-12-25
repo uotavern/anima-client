@@ -310,12 +310,13 @@ function buildHouseDesignWindow(hd) {
   });
   hdesignWin.eraserCb.addEventListener("change", () => { hdesignEraser = hdesignWin.eraserCb.checked; clearHouseDesignGhost(); hdesignStatus(hdesignEraser ? "Eraser active. Click an existing piece; no catalog selection is needed." : "Choose a piece to place."); });
   el.querySelectorAll(".hdesign-actions [data-cmd]").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
       const cmd = btn.dataset.cmd;
       // Clear wipes the layout back to an empty foundation, so ask first. A commit
       // is asked about by the server, with the cost.
-      if (cmd === "clear" && !window.confirm("Clear the entire design back to an empty foundation? This cannot be undone.")) return;
-      if ((cmd === "revert" || cmd === "restore") && !window.confirm("Replace the current working design with the " + (cmd === "revert" ? "last committed house" : "backup") + "?")) return;
+      if (cmd === "clear" && !await askPlayer("Clear the entire design back to an empty foundation? This cannot be undone.", { ok: "Clear" })) return;
+      if ((cmd === "revert" || cmd === "restore") && !await askPlayer("Replace the current working design with the " + (cmd === "revert" ? "last committed house" : "backup") + "?", { ok: "Replace" })) return;
+      if (hdesignWin?.el !== el) return;   // the session ended while we asked
       if (cmd === "sync") { clearTimeout(hdesignPendingTimer); hdesignPending = null; }
       hdesignSend(cmd, cmd === "commit" ? "Commit requested. Review the server confirmation and cost" : btn.textContent + " requested", ["clear", "revert", "restore"].includes(cmd));
     });

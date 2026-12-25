@@ -816,3 +816,20 @@ a text box. What this turned up:
 Not checked: adding a co-owner that the server accepts (both test characters share an
 account), read-only books with real text, and the installed apps. Clearing a design and
 naming a map marker still use a browser prompt.
+
+## Maps, questions, guild and quests (2026-12-26)
+
+- Treasure and city maps showed a stretched compass instead of a map: the wire carries
+  only the area, and nothing drew it. `GET /itemmap.png` cuts it out of the client's
+  `facet0N.mul` (or the outlines in `Multimap.rle` where that file is missing), and the
+  window follows ClassicUO's `MapGump`: panel, buttons, numbered pins and course lines.
+- Every book opened as writable. `0xD4` carries two flags and the second is the one
+  that counts. Read-only books are plain pages again.
+- Map markers, "go to", skill groups, logging out and clearing a house design asked
+  through the browser, which stopped the game until answered. `askPlayer` asks in a
+  window of our own. The login and launcher screens still use the browser's.
+- Looked at live and fine: founding a guild, the guildstone and guildmaster menus, a
+  quest offered, accepted and listed in the quest log.
+
+Not checked: digging up a treasure, guild wars and recruiting, finishing a quest,
+and the installed apps.
