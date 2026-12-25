@@ -14,6 +14,7 @@ function contCtx(options) {
   const ctx = newContext(options);
   ctx.mountPage();
   ctx.loadAll();
+  ctx.answerInputAtOnce();
   const sent = [];
   ctx.setFetch((u, init) => {
     if (String(u) === "/input") { sent.push(String(init && init.body)); return {}; }

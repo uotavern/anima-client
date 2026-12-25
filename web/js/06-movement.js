@@ -475,9 +475,9 @@ function mobileStateHue(ent, hidden, dead, body) {
   // vendors are invulnerable.
   const invul = (ent.noto | 0) === NOTO_INVULNERABLE;
   let h = 0;
-  if (ent.poisoned) h = HUE_POISON;
-  if (ent.para && !invul) h = HUE_PARALYZED;
-  if (ent.yellow && !invul) h = HUE_INVULNERABLE;
+  if (ent.poisoned && settings.huePoisoned) h = HUE_POISON;
+  if (ent.para && !invul && settings.hueParalyzed) h = HUE_PARALYZED;
+  if (ent.yellow && !invul && settings.hueInvulnerable) h = HUE_INVULNERABLE;
   return h;
 }
 
@@ -819,6 +819,7 @@ function renderFrame(dt) {
   if (fxEffects.length) markDirty();
   else for (const st of anim.values()) if (st.animMoving || st.act) { markDirty(); break; }
   drawMobs();
+  drawAuras();
   drawOverheads(now);
   drawDamage(now);
   drawEffects(now);

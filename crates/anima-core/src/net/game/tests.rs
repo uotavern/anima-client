@@ -3684,6 +3684,22 @@ fn general_info_speed_mode_sets_and_clamps() {
 }
 
 #[test]
+fn char_status_marks_a_mobile_we_may_rename_as_ours() {
+    // ServUO `MobileStatusCompact`: serial, name[30], hits, max, canBeRenamed, type 0.
+    let status = |renamable: u8| {
+        let mut f = vec![0x11, 0, 43, 0, 0, 0, 0x55];
+        f.extend_from_slice(&[0; 30]);
+        f.extend_from_slice(&[0, 25, 0, 25, renamable, 0]);
+        f
+    };
+    let mut w = World::new();
+    assert!(apply_packet(&mut w, &status(1)));
+    assert!(w.mobiles[&0x55].renamable);
+    assert!(apply_packet(&mut w, &status(0))); // released
+    assert!(!w.mobiles[&0x55].renamable);
+}
+
+#[test]
 fn char_status_flag5_reads_ml_ren_aos_tail_in_wire_order() {
     // 0x11 CharacterStatus, flag=5 (ML): ClassicUO reads the ML tail,
     // then unconditionally checks (and reads) Renaissance, then AOS —

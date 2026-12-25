@@ -1009,7 +1009,7 @@ function checkSkillGains(s) {
     if (b !== prev) {
       const delta = (Math.abs(b - prev) / 10).toFixed(1);
       const verb = b > prev ? "increased" : "decreased";
-      addSysMessage(`Your skill in ${skillName(id)} has ${verb} by ${delta}.`);
+      if (settings.skillMessages) addSysMessage(`Your skill in ${skillName(id)} has ${verb} by ${delta}.`);
       prevSkillBase.set(id, b);
     }
   }
@@ -1132,26 +1132,7 @@ function makeSkillButton(id, x, y) {
   el.style.left = x + "px"; el.style.top = y + "px";
   el.innerHTML = `<span class="sg-name">${skillName(id)}</span><span class="sg-close gump-close">✕</span>`;
   // click vs drag: a stationary press uses the skill; a drag repositions it.
-  el.addEventListener("mousedown", (e) => {
-    if (e.target.classList.contains("sg-close")) return;
-    e.preventDefault();
-    bringToFront(el);
-    const r = el.getBoundingClientRect();
-    const ox = e.clientX - r.left, oy = e.clientY - r.top;
-    const dx0 = e.clientX, dy0 = e.clientY;
-    let moved = false;
-    const move = (ev) => {
-      if (Math.abs(ev.clientX - dx0) > 3 || Math.abs(ev.clientY - dy0) > 3) moved = true;
-      el.style.left = Math.max(0, Math.min(window.innerWidth - 40, ev.clientX - ox)) + "px";
-      el.style.top = Math.max(0, Math.min(window.innerHeight - 20, ev.clientY - oy)) + "px";
-    };
-    const up = () => {
-      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
-      if (moved) { saveSkillButtons(); }
-      else { sendInput("useskill:" + id); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 160); }
-    };
-    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
-  });
+  dragFloating(el, el, FLOAT_BUTTONS, saveFloatingButtons, () => { sendInput("useskill:" + id); flashButton(el); });
   el.querySelector(".sg-close").addEventListener("click", () => { el.remove(); saveSkillButtons(); });
   document.body.appendChild(el);
   return el;
@@ -1197,24 +1178,7 @@ function makeSpellButton(id, icon, name, x, y) {
   el.innerHTML = `<img class="spell-gump-ic" src="gump/${icon | 0}.png" alt="" crossorigin="anonymous"`
     + ` onerror="this.style.visibility='hidden'"><span class="sg-close gump-close">✕</span>`;
   // Stationary press = cast; a drag repositions it (same model as skill buttons).
-  el.addEventListener("mousedown", (e) => {
-    if (e.target.classList.contains("sg-close")) return;
-    e.preventDefault(); bringToFront(el);
-    const r = el.getBoundingClientRect();
-    const ox = e.clientX - r.left, oy = e.clientY - r.top, dx0 = e.clientX, dy0 = e.clientY;
-    let moved = false;
-    const move = (ev) => {
-      if (Math.abs(ev.clientX - dx0) > 3 || Math.abs(ev.clientY - dy0) > 3) moved = true;
-      el.style.left = Math.max(0, Math.min(window.innerWidth - 40, ev.clientX - ox)) + "px";
-      el.style.top = Math.max(0, Math.min(window.innerHeight - 20, ev.clientY - oy)) + "px";
-    };
-    const up = () => {
-      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
-      if (moved) saveSpellButtons();
-      else { castSpell(id | 0); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 160); }
-    };
-    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
-  });
+  dragFloating(el, el, FLOAT_BUTTONS, saveFloatingButtons, () => { castSpell(id | 0); flashButton(el); });
   el.querySelector(".sg-close").addEventListener("click", () => { el.remove(); saveSpellButtons(); });
   document.body.appendChild(el);
   return el;

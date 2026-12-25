@@ -333,7 +333,7 @@ web/                          # Phase 2+ renderer (outside the Cargo workspace)
 │   ├── 00-state · 01-audio · 02-textures · 03-world   # globals, caches, pools
 │   ├── 04-boot · 05-poll · 06-movement                # main(), scene poll, prediction
 │   ├── 07-hud · 08-overlays · 09-gumps · 10-housing   # HUD, name plates, windows
-│   └── 11-dragdrop · 12-input · 13-macros             # interaction
+│   └── 11-dragdrop · 12-input · 13-macros · 14-actions # interaction
 └── vendor/pixi.min.js        # vendored PixiJS v8 (standalone, no CDN)
 ```
 

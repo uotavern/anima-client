@@ -51,7 +51,9 @@ async function main() {
   // everything entity-related (`entLayer`'s fallback dots, `mobs`, `barLayer`,
   // `overLayer`) — see the "guard-zone (guard line) boundary overlay" section.
   guardLineLayer = new PIXI.Graphics();
-  app.stage.addChild(itemLayer, world, guardLineLayer, entLayer, mobs, barLayer, overLayer);
+  auraLayer = new PIXI.Container();
+  auraLayer.eventMode = "none";
+  app.stage.addChild(itemLayer, world, guardLineLayer, auraLayer, entLayer, mobs, barLayer, overLayer);
 
   if (REPLAY_MODE) { await replayStart(); return; }
 
@@ -290,12 +292,13 @@ function fxFrame(now) {
   ctx.clearRect(0, 0, W, H);
 
   // --- night tint: light 0 = full day (no tint) → ~0x1F darkest ---
-  const light = scene ? (scene.light || 0) : 0;
+  const light = settings.customLight ? settings.lightLevel : scene ? (scene.light || 0) : 0;
   // ClassicUO multiplies the world by a brightness of `1 - light/32`; a near-black
   // overlay at alpha `a` approximates a multiply by `1 - a`, so `light/32` is the
   // authentic opacity. FX_MAX_NIGHT then caps it: we draw far fewer light sources
   // than ClassicUO does, so the darkest dungeon levels would be unreadable.
-  const target = Math.min(FX_MAX_NIGHT, light / 32);
+  // Dark nights lifts that cap to ClassicUO's own strength.
+  const target = Math.min(settings.darkNights ? 0.95 : FX_MAX_NIGHT, light / 32);
   fxTint += (target - fxTint) * Math.min(1, dt / 400); // smooth dawn/dusk glide
   if (fxTint > 0.003) {
     ctx.fillStyle = "rgba(8, 14, 40, " + fxTint.toFixed(3) + ")";

@@ -18,6 +18,7 @@ function dndCtx() {
   const ctx = newContext();
   ctx.mountPage();
   ctx.loadAll();
+  ctx.answerInputAtOnce();
   const sent = [];
   ctx.setFetch((u, init) => {
     if (String(u) === "/input") { sent.push(String(init && init.body)); return {}; }

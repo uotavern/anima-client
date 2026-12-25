@@ -148,7 +148,7 @@ function resolveTypedAnimGroup(typ, action, mode, body, atype, mounted) {
       return 0;
   }
 }
-let app, world, entLayer, mobs, overLayer, barLayer, itemLayer, guardLineLayer;
+let app, world, entLayer, mobs, overLayer, barLayer, itemLayer, guardLineLayer, auraLayer;
 let scene = null;
 // Mouse-wheel camera zoom: scales app.stage (world sprites auto-scale as its
 // children); world-anchored HTML/2D-canvas overlays fold camZoom into their
@@ -295,6 +295,33 @@ const SETTINGS_DEFAULTS = {
   dragSelectMod: "shift",      // DragSelectModifierKey: none | ctrl | shift
   dragSelectHumanoids: false,  // DragSelectHumanoidsOnly
   dragSelectHostile: false,    // DragSelectHostileOnly (skips ally/innocent/invulnerable)
+  // ---- ClassicUO profile options; defaults keep this client's behaviour ----
+  aura: "never",               // AuraUnderFeetType: never | war | keys (Ctrl+Shift) | always
+  partyAura: false,            // PartyAura: party members in the party colour
+  targetRange: false,          // ShowTargetRangeIndicator
+  hueParalyzed: true,          // HighlightMobilesByParalize
+  huePoisoned: true,           // HighlightMobilesByPoisoned
+  hueInvulnerable: true,       // HighlightMobilesByInvul
+  hpPercent: false,            // MobileHPType: a percentage above the bar
+  barsWhen: "always",          // MobileHPShowWhen: always | damaged
+  closeBars: "never",          // CloseHealthBarType: never | range | dead
+  deathEffect: true,           // EnableBlackWhiteEffect
+  darkNights: false,           // UseDarkNights
+  customLight: false,          // UseCustomLightLevel
+  lightLevel: 0,               // LightLevel, 0 brightest to 31 darkest
+  buffBar: true, buffTime: true,   // the buff bar and BuffBarTime
+  tipDelay: 0,                 // TooltipDelayBeforeDisplay, ms
+  splitShift: false,           // HoldShiftToSplitStack: Shift splits instead of lifting whole
+  dblclickLoot: false,         // DoubleClickToLootInsideContainers
+  counterAbbrev: false,        // CounterBarDisplayAbbreviatedAmount
+  skillMessages: true, statMessages: true,   // ShowSkillsChangedMessage / ShowStatsChangedMessage
+  ignoreGuild: false, ignoreAlliance: false, // IgnoreGuildMessages / IgnoreAllianceMessages
+  overheadParty: true,         // OverheadPartyMessages
+  fields: "normal",            // FieldsType: normal | static | tile
+  grayFar: true,               // NoColorObjectsOutOfRange
+  saveBars: false,             // SaveHealthbars
+  tipOpacity: 0.94,            // TooltipBackgroundOpacity
+  backgroundSound: true,       // ReproduceSoundsInBackground
 };
 let settings = Object.assign({}, SETTINGS_DEFAULTS);
 let savedSettingsView = null;
@@ -337,6 +364,7 @@ const OPTIONS = [
   { key: "footsteps", kind: "checkbox", cat: "audio", label: "Footstep sounds" },
   { key: "music", kind: "checkbox", cat: "audio", label: "Music", onChange: () => applyAudioSettings() },
   { key: "musicVol", kind: "range", cat: "audio", label: "Music volume", onChange: () => applyAudioSettings() },
+  { key: "backgroundSound", kind: "checkbox", cat: "audio", label: "Sound in background" },
 
   { key: "shadows", kind: "checkbox", cat: "video", label: "Character shadows", onChange: () => rebuildStatics() },
   { key: "shadowsStatics", kind: "checkbox", cat: "video", label: "Tree & rock shadows", onChange: () => rebuildStatics() },
@@ -347,11 +375,41 @@ const OPTIONS = [
   // The light is baked into each tile's vertices when the sprite is built, so
   // changing it has to throw the tile pool away (not the static pool).
   { key: "terrainShadows", kind: "intRange", cat: "video", label: "Terrain shading", min: 5, max: 25, onChange: () => rebuildTiles() },
+  { key: "darkNights", kind: "checkbox", cat: "video", label: "Dark nights" },
+  { key: "customLight", kind: "checkbox", cat: "video", label: "Fixed light level" },
+  { key: "lightLevel", kind: "intRange", cat: "video", label: "…darkness", min: 0, max: 31 },
+  { key: "aura", kind: "select", cat: "video", label: "Aura under feet", onChange: () => markDirty(),
+    opts: [["never", "never"], ["war", "in war mode"], ["keys", "holding Ctrl+Shift"], ["always", "always"]] },
+  { key: "partyAura", kind: "checkbox", cat: "video", label: "…party color" },
+  { key: "fields", kind: "select", cat: "video", label: "Spell fields", onChange: () => rebuildItems(),
+    opts: [["normal", "animated"], ["static", "still"], ["tile", "colored tile"]] },
+  { key: "grayFar", kind: "checkbox", cat: "video", label: "Gray out of view range",
+    onChange: () => { rebuildTiles(); rebuildStatics(); } },
+  { key: "huePoisoned", kind: "checkbox", cat: "video", label: "Tint poisoned" },
+  { key: "hueParalyzed", kind: "checkbox", cat: "video", label: "Tint paralyzed" },
+  { key: "hueInvulnerable", kind: "checkbox", cat: "video", label: "Tint invulnerable" },
+  { key: "deathEffect", kind: "checkbox", cat: "video", label: "Gray screen when dead", onChange: () => updateDeathUI(scene) },
 
   { key: "tooltips", kind: "checkbox", cat: "interface", label: "Item tooltips (OPL)",
     onChange: () => { if (!settings.tooltips) { tipSerial = null; hideTip(); } } },
+  { key: "tipDelay", kind: "intRange", cat: "interface", label: "Tooltip delay (ms)", min: 0, max: 1000 },
+  { key: "tipOpacity", kind: "range", cat: "interface", label: "Tooltip opacity", onChange: () => applyTipOpacity() },
   { key: "names", kind: "checkbox", cat: "interface", label: "Overhead names" },
   { key: "bars", kind: "checkbox", cat: "interface", label: "HP bars" },
+  { key: "barsWhen", kind: "select", cat: "interface", label: "…show", opts: [["always", "always"], ["damaged", "when damaged"]] },
+  { key: "hpPercent", kind: "checkbox", cat: "interface", label: "HP percentage" },
+  { key: "closeBars", kind: "select", cat: "interface", label: "Close pinned bars",
+    opts: [["never", "never"], ["range", "out of range"], ["dead", "when dead"]] },
+  { key: "saveBars", kind: "checkbox", cat: "interface", label: "Remember pinned bars", onChange: () => saveHealthBars() },
+  { key: "buffBar", kind: "checkbox", cat: "interface", label: "Buff bar", onChange: () => refreshBuffs(scene) },
+  { key: "buffTime", kind: "checkbox", cat: "interface", label: "Buff timers", onChange: () => refreshBuffs(scene) },
+  { key: "targetRange", kind: "checkbox", cat: "interface", label: "Distance at target cursor" },
+  { key: "counterAbbrev", kind: "checkbox", cat: "interface", label: "Shorten counter amounts (1.2K)", onChange: () => refreshCounterBar(true) },
+  { key: "skillMessages", kind: "checkbox", cat: "interface", label: "Skill change messages" },
+  { key: "statMessages", kind: "checkbox", cat: "interface", label: "Stat change messages" },
+  { key: "ignoreGuild", kind: "checkbox", cat: "interface", label: "Hide guild chat", onChange: () => invalidateJournal() },
+  { key: "ignoreAlliance", kind: "checkbox", cat: "interface", label: "Hide alliance chat", onChange: () => invalidateJournal() },
+  { key: "overheadParty", kind: "checkbox", cat: "interface", label: "Party chat overhead" },
   { key: "damage", kind: "checkbox", cat: "interface", label: "Damage numbers" },
   { key: "namePlates", kind: "checkbox", cat: "interface", label: "Name plates stay on" },
   { key: "plateFilter", kind: "select", cat: "interface", label: "Name plates show",
@@ -373,6 +431,8 @@ const OPTIONS = [
   { key: "beneficialCriminalQuery", kind: "checkbox", cat: "gameplay", label: "…and helping criminals" },
   { key: "alwaysRun", kind: "checkbox", cat: "gameplay", label: "Always run" },
   { key: "alwaysRunUnlessHidden", kind: "checkbox", cat: "gameplay", label: "Walk while hidden" },
+  { key: "splitShift", kind: "checkbox", cat: "gameplay", label: "Hold Shift to split stacks" },
+  { key: "dblclickLoot", kind: "checkbox", cat: "gameplay", label: "Double-click loots from containers" },
   { key: "gridLoot", kind: "checkbox", cat: "gameplay", label: "Click-to-loot corpses", onChange: () => refreshOpenContainers() },
   { key: "gridContainers", kind: "checkbox", cat: "gameplay", label: "Grid container view", onChange: () => refreshOpenContainers() },
   { key: "containerScale", kind: "intRange", cat: "gameplay", label: "Container scale %", min: 50, max: 200, onChange: () => refreshOpenContainers() },

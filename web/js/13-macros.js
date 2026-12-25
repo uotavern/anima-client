@@ -57,6 +57,13 @@ const OPEN_FNS = {
   minimap: () => toggleMinimap(),
   worldmap: () => toggleWorldmap(),
   status: () => toggleStatus(),
+  journal: () => toggleJournal(),
+  party: () => toggleParty(),
+  options: () => toggleOptions(),
+  macros: () => toggleMacros(),
+  combatbook: () => toggleCombatBook(),
+  racialbook: () => toggleRacialBook(),
+  chat: () => openChat(),
 };
 // ---- the verb schema -------------------------------------------------------
 // `params` (omitted = the verb takes none) is the list of editor controls, each
@@ -65,6 +72,9 @@ const OPEN_FNS = {
 // in the macro list; `run(a, rt)` executes one step and returns ClassicUO's
 // `Process()` result — 0 "step done, advance" or 1 "not done, come back to this
 // same step" (its MRC_BREAK_PARSER). Only waitTarget ever returns 1.
+// ClassicUO MacroType.UsePotion: 0x0F06 upward, in its order.
+const POTIONS = [[0x0F0C, "Heal"], [0x0F07, "Cure"], [0x0F0B, "Refresh"], [0x0F08, "Agility"],
+  [0x0F09, "Strength"], [0x0F0A, "Poison"], [0x0F0D, "Explosion"], [0x0F06, "Confusion blast"]];
 const MACRO_VERBS = [
   { t: "say", label: "say", params: [{ kind: "text", ph: "text to say", max: 128 }],
     build: ([v]) => (v.trim() ? { t: "say", text: v.trim() } : null),
@@ -80,8 +90,8 @@ const MACRO_VERBS = [
   { t: "castself", label: "cast on self", params: [{ kind: "select", opts: MAGERY_PAIRS.map(([id, name]) => [String(id), name]) }],
     build: ([v]) => ({ t: "castself", id: +v }), text: a => `self: ${MAGERY_SPELLS[a.id - 1] || a.id}`,
     run: a => { sendInput("tspell:" + a.id + ":0"); return 0; } },
-  { t: "potion", label: "drink potion", params: [{ kind: "select", opts: [[String(0x0F0C), "Heal"], [String(0x0F07), "Cure"], [String(0x0F0B), "Refresh"]] }],
-    build: ([v]) => ({ t: "potion", graphic: +v }), text: a => "drink " + ({[0x0F0C]: "heal", [0x0F07]: "cure", [0x0F0B]: "refresh"}[a.graphic] || "potion"),
+  { t: "potion", label: "use potion", params: [{ kind: "select", opts: POTIONS.map(([g, name]) => [String(g), name]) }],
+    build: ([v]) => ({ t: "potion", graphic: +v }), text: a => "use " + (POTIONS.find(([g]) => g === a.graphic)?.[1].toLowerCase() || "") + " potion",
     run: a => { const item = cbFind(a.graphic, null); if (item) sendInput("use:" + (item.serial >>> 0)); else setStatus("No matching potion in your backpack."); return 0; } },
   { t: "skill", label: "use skill", params: [{ kind: "int", ph: "skill id" }],
     build: ([v]) => ({ t: "skill", id: v }), text: (a) => `use skill #${a.id}`,
@@ -106,7 +116,9 @@ const MACRO_VERBS = [
   { t: "open", label: "open window",
     params: [{ kind: "select", opts: [["paperdoll", "paperdoll"], ["backpack", "backpack"],
       ["spellbook", "spellbook"], ["skills", "skills"], ["minimap", "minimap"],
-      ["worldmap", "worldmap"], ["status", "status"]] }],
+      ["worldmap", "worldmap"], ["status", "status"], ["journal", "journal"], ["party", "party"],
+      ["options", "options"], ["macros", "macros"], ["combatbook", "combat book"],
+      ["racialbook", "racial abilities"], ["chat", "chat entry"]] }],
     build: ([v]) => ({ t: "open", win: v }), text: (a) => `open ${a.win}`,
     run: (a) => { const fn = OPEN_FNS[a.win]; if (fn) fn(); return 0; } },
   { t: "opendoor", label: "open door", text: () => "open door",
@@ -193,6 +205,11 @@ const MACRO_VERBS = [
     run: (a) => { if (a.cmd) sendInput(a.cmd); return 0; } },
 ];
 const MACRO_VERB = new Map(MACRO_VERBS.map((v) => [v.t, v]));
+function addMacroVerbs(verbs) {
+  for (const v of verbs) MACRO_VERB.set(v.t, v);
+  const raw = MACRO_VERBS.findIndex((v) => v.t === "send");   // keep the escape hatch last
+  MACRO_VERBS.splice(raw, 0, ...verbs);
+}
 
 function validSavedMacroAction(a) {
   if (!prefObject(a) || !prefText(a.t, 64)) return false;
@@ -201,13 +218,14 @@ function validSavedMacroAction(a) {
     case "emote": return prefText(a.text, 32);
     case "send": return prefText(a.cmd, 128);
     case "castself": return prefInteger(a.id, 1, 64);
-    case "potion": return [0x0F0C, 0x0F07, 0x0F0B].includes(a.graphic);
+    case "potion": return POTIONS.some(([g]) => g === a.graphic);
     case "cast": case "skill": case "ability": case "virtue": return prefInteger(a.id);
     case "war": return ["toggle", 0, 1].includes(a.on);
     case "open": return Object.hasOwn(OPEN_FNS, a.win);
     case "statlock": return prefInteger(a.stat, 0, 2) && prefInteger(a.lock, 0, 2);
     case "delay": return prefInteger(a.ms, 0, 2147483647);
-    default: return true; // unknown future verbs remain stored and are skipped
+    // Verbs from 14-actions.js carry their own check.
+    default: { const v = MACRO_VERB.get(a.t); return !v || !v.valid || v.valid(a); } // unknown future verbs remain stored and are skipped
   }
 }
 preferenceStorage.json(MACRO_KEY, v => prefArray(v, m => {
@@ -227,6 +245,7 @@ function loadMacros() {
 }
 function saveMacros() {
   try { preferenceStorage.setItem(MACRO_KEY, JSON.stringify(macros)); } catch {}
+  syncMacroButtons();
 }
 // A macro saved before sequences existed stored its single step as `action`.
 // Read both shapes rather than migrating on load, so an old blob keeps its key
@@ -376,7 +395,10 @@ function renderMacroList() {
     });
     const del = document.createElement("button"); del.type = "button"; del.className = "mc-del"; del.textContent = "✕"; del.title = "delete";
     del.addEventListener("click", () => { macros = macros.filter((x) => x.id !== m.id); if (mcEditing === m.id) resetMacroDraft(); stopMacro(); saveMacros(); renderMacroList(); });
-    row.append(combo, act, edit, enabled, del);
+    const pin = document.createElement("button"); pin.type = "button"; pin.className = "mc-del"; pin.textContent = "⧉";
+    pin.title = "Show or hide an on-screen button"; pin.setAttribute("aria-pressed", String(macroButtons.has(m.id)));
+    pin.addEventListener("click", () => { toggleMacroButton(m); renderMacroList(); });
+    row.append(combo, act, pin, edit, enabled, del);
     list.appendChild(row);
   }
 }
@@ -649,6 +671,7 @@ function setupInput() {
     }
     // Esc while holding an item on the cursor → return it (backpack, else ground).
     // Takes priority over closing windows so a held item is never silently lost.
+    if (e.code === "Escape" && grabPick) { e.preventDefault(); grabPick = ""; addSysMessage("Grab cancelled."); return; }
     if (e.code === "Escape" && cursorItem) { e.preventDefault(); returnCursorItem(); return; }
     // Belt-and-braces: the dialog's own keydown listener (stopPropagation) already
     // handles Esc while it has focus; this only catches it somehow losing focus.
@@ -851,6 +874,8 @@ function setupInput() {
   // (Click-to-walk removed per user request — left-click on empty ground no longer
   // pathfinds/auto-walks. The server-side `walkto` route + pathfinder remain.)
   window.addEventListener("mousemove", track);
+  window.addEventListener("mousemove", (e) => updateTargetRange(e.clientX, e.clientY));
+  applyTipOpacity();
   // Multi placement preview: recompute the hovered tile while a placement
   // target is pending (scene.placement) — a plain target cursor gives no sense
   // of where a house will land or how big it is, so we track the tile here and
@@ -1044,6 +1069,7 @@ function setupInput() {
   loadHudVisibility();   // restore hidden HUD/journal state (U / J toggles)
   wireSkills();
   loadSkillButtons();   // restore any skill buttons the user pulled out previously
+  loadMacroButtons();   // …and macro buttons
   loadSpellButtons();   // restore any spell quick-cast buttons dragged out earlier
   document.getElementById("pt-close").addEventListener("click", closeParty);
   makeDraggable(document.getElementById("party"), document.getElementById("pt-title"));
@@ -1326,9 +1352,21 @@ function pushChatHistory(mode, text) {
 function sendInput(cmd) {
   if (REPLAY_MODE) return;
   if (typeof sceneReloading !== "undefined" && sceneReloading) return;
+  rememberUse(cmd);
   if (typeof sceneTransportAvailable !== "undefined" && !sceneTransportAvailable) return;
   const sessionId = scene?.sessionId || "";
-  fetch("/input", { method: "POST", headers: { "X-Anima-Session": sessionId }, body: cmd }).then(response => {
+  if (!/^(pickup|drop|equip):/.test(cmd)) { postInput(cmd, sessionId); return; }
+  // Separate requests may arrive in either order. A drop or equip that overtakes
+  // its own pickup is ignored, and the server then leaves the item in our hand
+  // with nothing on screen, so each of these waits for the one before it.
+  if (itemMovesPending++) itemMoves = itemMoves.then(() => postInput(cmd, sessionId));
+  else itemMoves = postInput(cmd, sessionId);
+  itemMoves.then(() => { itemMovesPending--; });
+}
+let itemMoves = null, itemMovesPending = 0;
+const ITEM_MOVE_WAIT_MS = 3000;   // a lost request must not block every later move
+function postInput(cmd, sessionId) {
+  const sent = fetch("/input", { method: "POST", headers: { "X-Anima-Session": sessionId }, body: cmd }).then(response => {
     // The backend also validates this ID when draining its queue. Never
     // replay a rejected command against the replacement connection.
     if (response.status === 409 && !sceneReloading && (scene?.sessionId || "") === sessionId) {
@@ -1336,6 +1374,9 @@ function sendInput(cmd) {
       poll(true);
     }
   }).catch(() => {});
+  let timer;
+  return Promise.race([sent, new Promise((done) => { timer = setTimeout(done, ITEM_MOVE_WAIT_MS); })])
+    .then(() => clearTimeout(timer));
 }
 // ---- movement diagnostic trace (POSTs to /log; server prints with ANIMA_DEBUG) ----
 let TRACE = false;

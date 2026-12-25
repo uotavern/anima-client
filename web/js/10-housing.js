@@ -692,9 +692,11 @@ function isCorpseContainer(serial) {
 //
 // The lift is required: a drop with nothing held is discarded server-side.
 function grabItem(serial) {
-  const bp = backpackSerial();
+  const bp = grabDestination();
   if (bp == null) { addSysMessage("No backpack to loot into."); return; }
-  sendInput("pickup:" + (serial >>> 0));
+  // Without an amount the server is asked for one, not for the whole pile.
+  const it = findSceneItem(serial), amount = it ? it.amount | 0 : 0;
+  sendInput("pickup:" + (serial >>> 0) + (amount > 1 ? ":" + amount : ""));
   sendPlacement(`drop:${serial >>> 0}:65535:65535:0:${bp}`, serial >>> 0);
 }
 
@@ -1283,6 +1285,7 @@ function refreshContainer(serial) {
       // it into a lift out from under the click that just resolved.
       if (groundDrag && (groundDrag.serial >>> 0) === itemSerial) groundDrag = null;
       // A spellbook opens the spell-casting UI, not a container view.
+      if (settings.dblclickLoot && !it.c && !isCarriedContainer(serial)) { grabItem(itemSerial); return; }
       if (isSpellbook(it.g)) { if (!spellbookOn) toggleSpellbook(); return; }
       sendInput("use:" + itemSerial);
       // Only open a container window if this item is ACTUALLY a container (`c`).

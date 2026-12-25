@@ -181,6 +181,7 @@ function playBuffer(b, x, y) {
   try { src.start(); } catch (_) { activeSfx.delete(src); }
 }
 function playSfx(id, x, y) {
+  if (document.hidden && !settings.backgroundSound) return;
   if (!soundPlaybackAllowed() || activeSfx.size >= MAX_CONCURRENT_SFX) return;
   const player = scene?.player;
   if (player && (x || y) && Math.max(Math.abs(x - player.x), Math.abs(y - player.y)) >= SFX_MAX_DIST) return;

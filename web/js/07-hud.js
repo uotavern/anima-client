@@ -38,7 +38,7 @@ function refreshBuffs(s) {
   // no buffs, so keep the bar hidden while it's empty — but a T2A-era shard can
   // still run modern ServUO and send a real buff, so show it (with its icon)
   // rather than silently swallow the buff we already parse. Non-T2A always shows.
-  if (T2A && !list.length) { bar.style.display = "none"; return; }
+  if (!settings.buffBar || (T2A && !list.length)) { bar.style.display = "none"; return; }
   bar.style.display = "";
   const live = new Set(list.map((b) => b.icon));
   // Forget icons that are gone.
@@ -77,7 +77,7 @@ function refreshBuffs(s) {
 // mm:ss remaining for an icon, or "" when permanent / expired.
 function buffTimeText(icon) {
   const st = buffSeen.get(icon);
-  if (!st || !st.dur) return ""; // dur 0 = no timer
+  if (!st || !st.dur || !settings.buffTime) return ""; // dur 0 = no timer
   const left = Math.max(0, st.dur - (performance.now() - st.firstSeen) / 1000);
   const m = Math.floor(left / 60), sec = Math.floor(left % 60);
   return m + ":" + String(sec).padStart(2, "0");
@@ -1071,6 +1071,12 @@ function cbFind(g, hue) {
 // marks sitting exactly on target.
 function cbText(amount, cmp) {
   const d = amount - (cmp | 0);
+  // CounterBarAbbreviatedAmount: shorten from 1,000. Floor, never round up —
+  // 1,999 bandages must not read as 2K.
+  if (settings.counterAbbrev && !cmp && d >= 1000) {
+    const [unit, name] = d >= 1e6 ? [1e6, "M"] : [1000, "K"];
+    return Math.floor(d / unit * 10) / 10 + name;
+  }
   if (!cmp) return d === 1 ? "" : String(d);
   return (d === 0 ? "±" : d > 0 ? "+" : "") + d;
 }
@@ -1553,20 +1559,7 @@ function hbMobile(s, serial) {
 // persists geometry keyed on the element id, and these windows are per-serial and
 // session-only, so there is no id worth keying on.
 function hbDrag(win, handle) {
-  handle.addEventListener("mousedown", (e) => {
-    if (e.button !== 0 || (e.target.classList && e.target.classList.contains("hb-close"))) return;
-    e.preventDefault(); e.stopPropagation();
-    hbarsEl().appendChild(win);                       // clicked bar comes to the front
-    const r = win.getBoundingClientRect();
-    const dx = e.clientX - r.left, dy = e.clientY - r.top;
-    const move = (ev) => {
-      win.style.left = Math.max(0, Math.min(window.innerWidth - 40, ev.clientX - dx)) + "px";
-      win.style.top = Math.max(0, Math.min(window.innerHeight - 20, ev.clientY - dy)) + "px";
-    };
-    const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", up);
-  });
+  dragFloating(win, handle, ".hb-win", saveHealthBars);
 }
 // Where the next auto-tiled bar goes (drag-select spawns a row of them).
 // ClassicUO walks DOWN from DragSelectStartY and starts a new COLUMN when it
@@ -1618,6 +1611,7 @@ function pinHealthBar(serial, x, y) {
   // (BaseHealthBarGump ctor, :34) — without it a mobile we have never queried
   // shows a bar with no numbers in it.
   sendInput("statusreq:" + serial);
+  saveHealthBars();
   refreshHealthBars(scene);
   return rec;
 }
@@ -1626,11 +1620,13 @@ function closeHealthBar(serial) {
   if (!rec) return;
   rec.el.remove();
   pinnedBars.delete(serial >>> 0);
+  saveHealthBars();
 }
 // ClassicUO MacroType.CloseAllHealthBars.
 function closeAllHealthBars() {
   for (const rec of pinnedBars.values()) rec.el.remove();
   pinnedBars.clear();
+  saveHealthBars();
 }
 // Repaint every pinned bar from the scene. Called once per poll (from `hud`),
 // not per frame: these are DOM nodes and nothing in them changes faster than the
@@ -1644,6 +1640,9 @@ function refreshHealthBars(s) {
     // keeps the last name we knew rather than closing itself (:390-460, and
     // CloseHealthBarType defaults to 0 = never auto-close).
     const gone = !mob && !party;
+    // CloseHealthBarType: 1 closes on leaving range, 2 on death.
+    const empty = mob && (mob.hitsMax | 0) > 0 && (mob.hits | 0) === 0;
+    if ((settings.closeBars === "range" && gone) || (settings.closeBars === "dead" && empty)) { closeHealthBar(serial); continue; }
     const name = (mob && mob.name) || (party && party.name) || rec.name || "unknown";
     if (name !== rec.name) { rec.nameEl.textContent = name; rec.name = name; }
     const hits = mob ? (mob.hits | 0) : party ? (party.hits | 0) : 0;
@@ -1697,9 +1696,8 @@ function doDragSelect(x1, y1, x2, y2) {
     // decides whether double-clicking opens a paperdoll).
     if (settings.dragSelectHumanoids && !((m.body | 0) >= 400 && (m.body | 0) <= 407)) continue;
     // `DragSelectHostileOnly` skips Ally / Innocent / Invulnerable. Upstream also
-    // skips `IsRenamable` (your own pets); the wire never gives us that bit, so a
-    // tamed follower with a hostile notoriety can still be swept up here.
-    if (settings.dragSelectHostile && ((m.noto | 0) === 1 || (m.noto | 0) === 2 || (m.noto | 0) === 7)) continue;
+    // skips `IsRenamable`, your own pets.
+    if (settings.dragSelectHostile && (m.ren || (m.noto | 0) === 1 || (m.noto | 0) === 2 || (m.noto | 0) === 7)) continue;
     const st = anim.get("m" + serial);
     if (!st) continue;                              // not interpolated yet / left view
     const cx = (app.stage.x + isoX(st.rx, st.ry) * camZoom) * fx;

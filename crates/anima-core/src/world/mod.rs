@@ -33,6 +33,9 @@ pub struct Mobile {
     pub mana_max: u16,
     pub stam: u16,
     pub stam_max: u16,
+    /// 0x11's name-change flag: the server lets us rename this mobile, which
+    /// means it is our pet (ClassicUO `Mobile.IsRenamable`).
+    pub renamable: bool,
     /// Hidden status — the mobile-update status-flags 0x80 bit (ServUO
     /// `Mobile.cs GetPacketFlags`: 0x04 Poisoned, 0x08 YellowHealth, 0x40
     /// WarMode, 0x80 Hidden). Set by the Hiding/stealth skills or a GM `[set

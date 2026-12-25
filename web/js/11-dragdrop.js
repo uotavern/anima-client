@@ -957,7 +957,7 @@ function setupItemDnD() {
       // Read the live modifier off the event, not the mirrored `shiftHeld` — the
       // split dialog's own keydown handler stopPropagation()s Shift while it has
       // focus, which would otherwise leave `shiftHeld` stuck stale.
-      if (amount > 1 && st && !e.shiftKey) { openSplitDialog(serial, g, amount, e.clientX, e.clientY, hue); return; }
+      if (amount > 1 && st && !!e.shiftKey === settings.splitShift) { openSplitDialog(serial, g, amount, e.clientX, e.clientY, hue); return; }
       liftToCursor(serial, g, amount, e.clientX, e.clientY, hue);
       liftDrag = true;            // the lifting press is still down; its release decides one-motion placement
     }

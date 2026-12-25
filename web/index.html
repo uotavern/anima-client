@@ -777,17 +777,21 @@
         padding-bottom: 2px; border-bottom: 1px solid #2a2f37; }
       .sk-group:first-child { margin-top: 0; }
       /* Pulled-out skill buttons (floating, draggable, click to use). */
-      .skill-gump {
+      .skill-gump, .macro-gump {
         position: fixed; z-index: 17; display: flex; align-items: center; gap: 6px;
         padding: 5px 8px; border-radius: 6px; cursor: pointer; user-select: none;
         border: 1px solid #34404f; background: rgba(22, 28, 38, .92); color: #c7d0dc;
         font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.45);
       }
-      .skill-gump:hover { border-color: #4a90d9; color: #e6e9ee; }
-      .skill-gump.flash { border-color: #d9a441; background: rgba(58, 44, 16, .95); color: #ffdf9e; }
-      .skill-gump .sg-name { white-space: nowrap; }
-      .skill-gump .sg-close { color: #8a929c; font-size: 13px; line-height: 1; }
-      .skill-gump .sg-close:hover { color: #fff; }
+      .skill-gump:hover, .macro-gump:hover { border-color: #4a90d9; color: #e6e9ee; }
+      .skill-gump.flash, .macro-gump.flash { border-color: #d9a441; background: rgba(58, 44, 16, .95); color: #ffdf9e; }
+      .skill-gump .sg-name, .macro-gump .sg-name { white-space: nowrap; }
+      .skill-gump .sg-close, .macro-gump .sg-close { color: #8a929c; font-size: 13px; line-height: 1; }
+      .skill-gump .sg-close:hover, .macro-gump .sg-close:hover { color: #fff; }
+      .macro-gump { border-color: #4b5a45; }
+      .macro-gump .sg-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+      #targetrange { position: fixed; z-index: 30; pointer-events: none; color: #fff;
+        font: 600 13px system-ui, sans-serif; text-shadow: 0 0 3px #000, 0 0 3px #000; }
       /* spell quick-cast button (dragged out of the spellbook) */
       .spell-gump {
         position: fixed; z-index: 17; display: flex; align-items: center; gap: 4px;
@@ -1907,6 +1911,7 @@
     <script src="js/11-dragdrop.js"></script>
     <script src="js/12-input.js"></script>
     <script src="js/13-macros.js"></script>
+    <script src="js/14-actions.js"></script>
     <script src="preferences-ui.js"></script>
     <script src="js/15-replay.js?v=replay-video-21"></script>
     <script src="js/99-start.js"></script>

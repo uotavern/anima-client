@@ -32,12 +32,28 @@ function showTipLines(lines) {
 }
 function showTip(txt) { showTipLines([txt]); }
 function hideTip() { const t = document.getElementById("tip"); if (t) t.style.display = "none"; }
+let tipShowAt = 0;             // TooltipDelayBeforeDisplay: nothing shows before this
+function hoverTipNow() {
+  const lines = scene && scene.opl ? scene.opl[tipSerial] : null;
+  if (lines && lines.length) showTipLines(lines); else showTip("…");
+}
+function applyTipOpacity() {
+  const t = document.getElementById("tip");
+  if (t) t.style.background = `rgba(8,11,16,${settings.tipOpacity})`;
+}
 // Hover an entity (item OR mobile). Shows its OPL if we have it, else requests once.
 function hoverEntity(serial) {
   if (!settings.tooltips) return;          // OPL tooltips disabled in Options
   serial = serial >>> 0;
   tipSerial = serial;
+  tipShowAt = performance.now() + settings.tipDelay;
   const lines = scene && scene.opl ? scene.opl[serial] : null;
+  if (settings.tipDelay) {
+    hideTip();
+    setTimeout(() => { if (tipSerial === serial && performance.now() >= tipShowAt) hoverTipNow(); }, settings.tipDelay);
+    if (!(lines && lines.length) && !oplReq.has(serial)) { oplReq.add(serial); sendInput("oplreq:" + serial); }
+    return;
+  }
   if (lines && lines.length) { showTipLines(lines); return; }
   if (!oplReq.has(serial)) { oplReq.add(serial); sendInput("oplreq:" + serial); }
   showTip("…");
@@ -56,7 +72,7 @@ function hoverOut(serial) {
 // the visible tooltip in place.
 function refreshTip() {
   if (pdTipEl) { renderEquipTip(); return; }   // paperdoll equip hover takes priority
-  if (tipSerial == null) return;
+  if (tipSerial == null || performance.now() < tipShowAt) return;
   const lines = scene && scene.opl ? scene.opl[tipSerial] : null;
   if (lines && lines.length) showTipLines(lines);
 }

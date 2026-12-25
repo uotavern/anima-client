@@ -148,6 +148,8 @@ async function poll(force = false) {
     refreshPaperdoll();   // keep the paperdoll live (equip/stats change)
     if (spellbookOn) { refreshSpellMana(); refreshSpellbookContent(); refreshActiveSpells(); } // keep the spellbook live (mana + book content + active stances)
     if (skillsOn) refreshSkills();  // keep the skills window live (values/locks change)
+    checkStatChanges(scene);
+    restoreHealthBars(scene);
     checkSkillGains(scene);  // announce skill base changes as journal system messages
     if (scene.bboard) requestMissingBBSummaries(scene, scene.bboard); // 0x71 headers
     refreshParty();   // keep the party panel live + surface incoming invites (0xBF/0x06)
@@ -203,7 +205,7 @@ function updateDeathUI(s) {
   const p = s && s.player;
   const dead = !!(p && (typeof p.dead === "boolean" ? p.dead : isGhostBody(p.body)));
   const map = document.getElementById("map");
-  if (map) map.classList.toggle("dead", dead);
+  if (map) map.classList.toggle("dead", dead && settings.deathEffect);
   const banner = document.getElementById("deadbanner");
   if (banner) banner.style.display = dead && performance.now() < deathBannerUntil ? "block" : "none";
 }
@@ -297,6 +299,15 @@ function rebuildStatics() {
   for (const sp of staticPool.values()) { animatedStatics.delete(sp); world.removeChild(sp); sp.destroy({ children: true }); }
   staticPool.clear();
   markDirty();
+}
+
+// ClassicUO StaticFilters.Is*Field and FieldsType 2 (ItemView.cs:65-92).
+const FIELD_HUES = [[0x398C, 0x399F, 0x0020], [0x3967, 0x397A, 0x0058], [0x3946, 0x3964, 0x0070], [0x3914, 0x3929, 0x0044]];
+const FIELD_TILE = 0x1826;
+function fieldHue(g) { return (FIELD_HUES.find(([lo, hi]) => g >= lo && g <= hi) || [0, 0, 0])[2]; }
+function fieldTile(it) {
+  const hue = settings.fields === "tile" ? fieldHue(it.g) : 0;
+  return hue ? { g: FIELD_TILE, hue } : null;
 }
 
 function rebuildItems() {
@@ -487,7 +498,7 @@ function syncWorld(s) {
       // Grayed-out context ring past the player's actual view range (ClassicUO-
       // style "you remember the land is there"): land only, dimmed/desaturated,
       // no art/texmap loads — see the render branch below and its `gray` pool flag.
-      const beyondView = Math.max(Math.abs(col - m.radius), Math.abs(row - m.radius)) > viewRange;
+      const beyondView = settings.grayFar && Math.max(Math.abs(col - m.radius), Math.abs(row - m.radius)) > viewRange;
       // Seasonal draw graphic. The scene emits the remap as a SIBLING `dg` and
       // never touches `g`, because `g` is a pathing input on this side too (the
       // no-draw gate in createItemList). Everything below that decides a PIXEL
@@ -633,7 +644,7 @@ function syncWorld(s) {
       // boundary since the last poll — flip its filter without rebuilding it.
       const ex = staticPool.get(key);
       if (ex && ex._gray !== beyondView) {
-        ex.filters = beyondView ? [STATIC_GRAY] : null;
+        ex.filters = beyondView && settings.grayFar ? [STATIC_GRAY] : null;
         ex._gray = beyondView;
       }
       // Ceiling state can flip on an existing sprite without changing its
@@ -663,7 +674,7 @@ function syncWorld(s) {
     sp.x = isoX(st.x, st.y); sp.y = isoY(st.x, st.y, st.z) + HALF;
     sp.zIndex = depthZ(st.x, st.y, st.pz ?? st.z, 4);
     sp._gray = beyondView;
-    sp.filters = beyondView ? [STATIC_GRAY] : null;
+    sp.filters = beyondView && settings.grayFar ? [STATIC_GRAY] : null;
     if (st.ms != null) {
       sp._boatSerial = st.ms >>> 0;
       sp._boatBaseX = st.x; sp._boatBaseY = st.y; sp._boatBaseZ = st.z;
@@ -773,7 +784,8 @@ function syncWorld(s) {
     // as a single coin (the OPL correctly said 60,000, but the sprite didn't).
     // Comparing the RESOLVED graphic below is what makes a growing/shrinking pile
     // re-texture: `it.g` never changes when only the amount does.
-    const stackG = corpseUrl ? (it.g | 0) : stackGraphic(it.g, it.amount | 0);
+    const field = fieldTile(it);
+    const stackG = corpseUrl ? (it.g | 0) : field ? field.g : stackGraphic(it.g, it.amount | 0);
     // Dye hue: the server bakes the recolor into the art (`?hue=`, PartialHue
     // already folded into bit 0x8000 — see scene.rs `item_art_hue`). It has to be
     // in the change key below for the same reason `stackG` is: a `[set Hue` leaves
@@ -784,7 +796,7 @@ function syncWorld(s) {
     // `corpseUrl` instead of the graphic tinted the generic corpse tile on every
     // poll before the death-pose animinfo resolved — and forever when that fetch
     // came back with frameCount 0.
-    const iHue = it.g === 0x2006 ? 0 : (it.hue | 0);
+    const iHue = it.g === 0x2006 ? 0 : field ? field.hue : (it.hue | 0);
     const hueQ = hueQuery(iHue);
     // A corpse's worn layers change as it is looted — every item taken leaves
     // the CorpseEquip list, and the sprite has to lose that layer with it. So
@@ -894,7 +906,7 @@ function syncWorld(s) {
     // so hand it to the very same tick pass — a spawned campfire has to flicker
     // exactly like a mapped one. Skipped for a corpse, whose texture is an anim
     // frame this pass must not swap out from under.
-    if (!corpseUrl && Array.isArray(it.a) && it.a.length > 1) {
+    if (!corpseUrl && Array.isArray(it.a) && it.a.length > 1 && !(settings.fields !== "normal" && fieldHue(it.g))) {
       const frameUrls = it.a.map((id) => `art/static/${id}.png${hueQ}`);
       sp._frames = frameUrls.map((u) => texFor(u));
       sp._frameUrls = frameUrls;

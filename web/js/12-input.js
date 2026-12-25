@@ -158,6 +158,7 @@ function onEntityPointerDown(serial, e, isItem) {
   // IS the target cursor, so arming one cancels the other.
   if (ignorePick) { ignoreMobile(serial); armIgnorePick(false); return; }
   if (inspectPick) { inspectPicked({ serial }); return; }
+  if (grabClicked(serial, isItem)) return;
   if (scene && scene.target && scene.target.active === 1 && !targetUIHidden) {
     targetConsumedAt = performance.now();
     // A harmful cursor aimed at an innocent (or a beneficial one at a criminal)

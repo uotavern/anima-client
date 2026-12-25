@@ -744,7 +744,7 @@ The receive side is generally complete; there is no way to *act*.
 
 Closed 2026-08-23 (AlwaysRun): ClassicUO `AlwaysRun` / `AlwaysRunUnlessHidden` are now Options (default off / on). Keyboard walk runs without Shift when Always run is set, unless the player is hidden and Walk while hidden is on. Mouse-steer still uses distance-to-run.
 
-Remaining ClassicUO Options / visual QoL (not protocol holes): AutoOpenCorpses, SmoothDoors, NameOverHeadHandler Ctrl+Shift filters, aura under feet, drag-select health bars, anchored gump groups, MacroButtonGump on the hotbar. Circle of Transparency is a deliberate occupancy-fade instead (`06-movement.js`). Screenshot / Credits / LocationGo are client chrome.
+Options / visual QoL (not protocol holes): aura under feet, anchored button and health-bar groups, macro buttons and screenshots are closed; see "Macros and profile options (2026-12-25)" at the end. Circle of Transparency is a deliberate occupancy-fade instead (`06-movement.js`).
 
 ---
 
@@ -2406,3 +2406,42 @@ does not run for it — so there is nothing on screen to measure the veil under.
 The light pass itself is covered head-lessly, which is where the timing and the
 `/iteminfo` gating are actually pinned; the live check would only add "and it
 looks right".
+
+## Macros and profile options (2026-12-25)
+
+Compared `MacroManager.cs` (`MacroType`), `World.cs` (`FindNearest`/`FindNext`),
+`AuraManager.cs`, `AnchorManager.cs` and `Profile.cs` with the renderer. New code
+is in `web/js/14-actions.js`; tests are in `web/test/actions.test.js`.
+
+**Closed — macros:** speak as whisper/yell/party/guild/alliance; repeat last
+spell/skill/object; select next/previous/nearest (hostile, party, follower, item,
+any mobile); attack, use or target the selection; target self; bandage last
+target; arm/disarm either hand; use the item in hand; all eight potions; walk a
+step; grab and set the grab container; use a counter-bar slot; zoom; view range
+(0xC8); aura; buff bar; close idle health bars, corpses or windows; screenshot;
+log out; seven more windows under "open window".
+
+**Closed — screen and options:** macro buttons; snapping and moving buttons or
+health bars as a group (Alt pulls one out); remembered and self-closing health
+bars; HP percentage; aura; state tints; still or tiled spell fields; fixed light
+and dark nights; distance at the target cursor; tooltip delay and opacity; Shift
+to split; double-click looting; short counter amounts; message switches;
+background sound.
+
+**Differences to know about:**
+- Next/previous steps by serial. ClassicUO walks a dictionary; our scene order
+  can change between polls and would bounce between two mobiles.
+- Followers come from the 0x11 name-change flag, which the server sends only in a
+  status reply. A follower search asks for those first and waits up to 0.5 s. A
+  GM may rename anything, so on a staff account every mobile counts as a follower.
+- "Close windows" leaves server dialogs open: closing one is an answer.
+- Screenshots hold the game canvas, without windows or name labels.
+
+**Fixed on the way:** each `/input` command is its own request, so a drop or equip
+could arrive before its pickup. The server then ignored it and left the item in
+the player's hand, invisible. Item moves now wait for the previous one. Looting a
+pile also took one item instead of all of them.
+
+**Not done:** `EnableCaveBorder` (this ClassicUO has the setting but nothing draws
+it), credits, frame-rate limits (the renderer already draws on demand), and
+fixed container positions (windows already remember where they were).
