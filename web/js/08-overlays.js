@@ -1,5 +1,14 @@
 // ---- overhead speech (ClassicUO MessageManager / overhead text) ----
-const OVERHEAD_HEAD = 68;   // px above the feet anchor — clears the head (incl. hats/hair)
+// How far above the feet a mobile's text starts: just over the head of the body
+// actually drawn (drawMobs measures it), so it clears a rider or a dragon and does
+// not float far above a rat.
+const HEAD_DEFAULT = 62, HEAD_GAP = 6;
+function headUp(st) { return (st && st.headUp || HEAD_DEFAULT) + HEAD_GAP; }
+let labelBoxes = [];           // what this frame's words must keep clear of, for placeNameLabel()
+let softNames = [];            // { d, id, box }: names that give way to someone's words
+const nameTops = new Map();    // entity id → top edge of its name, for the words above it
+// ClassicUO breaks overhead text at 200 px and keeps five lines per speaker.
+const SPEECH_WIDTH = 200, SPEECH_LINES = 5;
 
 // Client-side system messages (skill gains, etc.) that aren't in the server journal.
 // They render after the server's journal lines in `hud()`. Capped FIFO so old notices
@@ -85,7 +94,7 @@ function ingestSpeech(s) {
 
 function addOverhead(id, text, type, hue, now) {
   hue = lineHue(type, text, hue);
-  text = spellLine(type, text);
+  text = spellLine(type, text).replace(/\s*\t\s*/g, " ");
   // DOM label (crisp), not PIXI text — see the note in drawBars about the canvas
   // being pixel-upscaled. On T2A even single-click names arrive as overhead text.
   const el = document.createElement("div");
@@ -96,6 +105,15 @@ function addOverhead(id, text, type, hue, now) {
   const ttl = speechLife(text);
   const o = { id, text, type, hue, born: now, ttl, el, _c: null };
   applyOverheadColor(o); // server-hue → type-default; re-applied each frame if late
+  pushOverhead(o);
+}
+function pushOverhead(o) {
+  // The same name again (a second click, or the server's answer to the first)
+  // replaces the one that is up.
+  const same = o.type === 6 ? overheads.findIndex((x) => x.id === o.id && x.type === 6 && x.text === o.text) : -1;
+  const mine = overheads.filter((x) => x.id === o.id);
+  const old = same >= 0 ? overheads[same] : mine.length >= SPEECH_LINES ? mine[0] : null;
+  if (old) { overheads.splice(overheads.indexOf(old), 1); if (old.el) old.el.remove(); }
   overheads.push(o);
   while (overheads.length > 40) { const x = overheads.shift(); if (x.el) x.el.remove(); }
 }
@@ -104,18 +122,17 @@ function addOverhead(id, text, type, hue, now) {
 function applyOverheadColor(o) {
   const c = o.fc || msgColor(o.type, o.hue); // fc = a forced colour (e.g. notoriety name)
   if (o._c !== c) {
-    if (o.el.classList.contains("uo")) o.el.style.backgroundColor = c;
-    else o.el.style.color = c;
+    o.el.style.color = c;
     o._c = c;
   }
 }
 
 // Rasterize `text` with the shard's `unifont*.mul` (ClassicUO overhead path).
-// 1-bit glyphs are white; we CSS-mask them so `background-color` is the hue.
+// 1-bit glyphs are white; the stylesheet masks a box of the label's `color` with them.
 // A 404 (fonts not loaded) falls back to the system font already on the label.
 function paintUoFont(el, text) {
   if (settings.chatFont === "plain") { el._fontSrc = ""; el.classList.remove("uo"); el.textContent = text; el._measure = true; return; }
-  const src = `font/text.png?font=${settings.chatFont}&uni=1&t=` + encodeURIComponent(text);
+  const src = `font/text.png?font=${settings.chatFont}&uni=1&w=${SPEECH_WIDTH}&t=` + encodeURIComponent(text);
   if (el._fontSrc === src) return;
   el._fontSrc = src;
   const img = new Image();
@@ -125,9 +142,7 @@ function paintUoFont(el, text) {
     el.textContent = "";
     el.style.width = img.naturalWidth + "px";
     el.style.height = img.naturalHeight + "px";
-    el.style.webkitMaskImage = `url("${src}")`;
-    el.style.maskImage = `url("${src}")`;
-    if (el.style.color) el.style.backgroundColor = el.style.color;
+    el.style.setProperty("--uo-text", `url("${src}")`);
     el._w = img.naturalWidth;
     el._h = img.naturalHeight;
     el._measure = true;
@@ -135,8 +150,6 @@ function paintUoFont(el, text) {
   img.onerror = () => {
     if (el._fontSrc !== src) return;
     el.classList.remove("uo");
-    el.style.webkitMaskImage = "";
-    el.style.maskImage = "";
     el.style.width = "";
     el.style.height = "";
     el.textContent = text;
@@ -183,34 +196,68 @@ function showNameOverhead(serial, tries) {
   if (!anim.has(id)) return;         // not in view
   const el = document.createElement("div");
   el.className = "oh-label oh-name";
-  el.textContent = name;
+  paintUoFont(el, name);
   namesEl().appendChild(el);
   const o = { id, text: name, type: 6, hue: 0, born: performance.now(), ttl: 3000, el, _c: null,
               fc: cssColor(notoColor(noto)) };
   applyOverheadColor(o);
-  overheads.push(o);
-  while (overheads.length > 40) { const x = overheads.shift(); if (x.el) x.el.remove(); }
+  pushOverhead(o);
 }
 
-// Position each floating line above its speaker (screen coords = camera + canvas→CSS
-// stretch), stack multiples upward, fade out near end of life, reap expired ones.
+// Position each floating line above its speaker, newest at the bottom, on top of
+// the name if one is shown (drawBars() has just placed the names). A line that
+// would land on someone else's words moves up instead, as far as SPEECH_SHIFT.
+// ClassicUO only makes such a line half transparent, which is what is left for a
+// crowd too dense for that. A bystander's name in the way is hidden meanwhile:
+// words torn away from their speaker read worse than a name missing for a moment.
+const SPEECH_SHIFT = 120;
 function drawOverheads(now) {
-  const stack = new Map();   // entity id → accumulated CSS height already placed
   const fx = window.innerWidth / app.renderer.width, fy = window.innerHeight / app.renderer.height;
+  const speakers = new Map();   // entity id → its lines, newest first
   for (let i = overheads.length - 1; i >= 0; i--) {
     const o = overheads[i];
-    const age = now - o.born;
-    if (age >= o.ttl) { if (o.el) o.el.remove(); overheads.splice(i, 1); continue; }
+    if (now - o.born >= o.ttl) { if (o.el) o.el.remove(); overheads.splice(i, 1); continue; }
     const st = o.at || anim.get(o.id);
     if (!st) { if (o.el) o.el.style.display = "none"; continue; } // speaker left view
-    o.el.style.display = "block";
-    applyOverheadColor(o);   // pick up a server hue that resolved after creation
-    const up = stack.get(o.id) || 0;
-    o.el.style.left = ((app.stage.x + isoX(st.rx, st.ry) * camZoom) * fx) + "px";
-    o.el.style.top = ((app.stage.y + (isoY(st.rx, st.ry, st.rz ?? st.z) - OVERHEAD_HEAD) * camZoom) * fy - up) + "px";
-    stack.set(o.id, up + (o.el.offsetHeight || 16) + 2);
-    const left = o.ttl - age;
-    o.el.style.opacity = settings.speechFade && left < 700 ? Math.max(0, left / 700) : 1;
+    let s = speakers.get(o.id);
+    if (!s) {
+      const name = nameTops.get(o.id);
+      s = { lines: [], x: (app.stage.x + isoX(st.rx, st.ry) * camZoom) * fx,
+            bottom: name != null ? name - 2 : (app.stage.y + (isoY(st.rx, st.ry, st.rz ?? st.z) - headUp(st)) * camZoom) * fy };
+      speakers.set(o.id, s);
+    }
+    s.lines.push(o);
+  }
+  const words = [];
+  // The lowest speaker keeps their place; those behind make room.
+  const order = [...speakers].sort((a, b) => b[1].bottom - a[1].bottom || (a[0] < b[0] ? -1 : 1));
+  for (const [id, s] of order) {
+    let tall = 0;
+    for (const o of s.lines) {
+      o.el.style.display = "block";
+      applyOverheadColor(o);   // pick up a server hue that resolved after creation
+      if (o.el._measure || !o.el._w) { o.el._w = o.el.offsetWidth; o.el._h = o.el.offsetHeight; o.el._measure = false; }
+      tall += (o.el._h || 14) + 2;
+    }
+    let bottom = Math.max(s.bottom, tall);   // someone at the top edge: down over them, all of it readable
+    for (const o of s.lines) {
+      const w = o.el._w, h = o.el._h || 14;
+      const x = Math.max(w / 2 + 4, Math.min(window.innerWidth - w / 2 - 4, s.x));
+      const placed = placeNameLabel(labelBoxes, x, bottom, w, h);
+      const crowded = bottom - placed > SPEECH_SHIFT;
+      if (crowded) labelBoxes.pop(); else bottom = placed;
+      words.push({ id, box: { l: x - w / 2, r: x + w / 2, t: bottom - h, b: bottom } });
+      o.el.style.left = x + "px";
+      o.el.style.top = Math.max(h + 2, bottom) + "px";
+      bottom -= h + 2;
+      const left = o.ttl - (now - o.born);
+      const fade = settings.speechFade && left < 700 ? Math.max(0, left / 700) : 1;
+      o.el.style.opacity = crowded ? Math.min(0.5, fade) : fade;
+    }
+  }
+  for (const { d, id, box: n } of softNames) {
+    const covered = words.some(({ id: who, box: b }) => who !== id && b.l < n.r && b.r > n.l && b.t < n.b && b.b > n.t);
+    d.style.visibility = covered ? "hidden" : "";
   }
 }
 
@@ -287,7 +334,8 @@ function addDamageFloater(id, amt, isSelf, now) {
   while (damageFloaters.length > 40) { const o = damageFloaters.shift(); if (o.el) o.el.remove(); }
 }
 
-// Position each damage number over its target, rising and fading over its life.
+// Position each damage number over its target's body, rising and fading over its
+// life. It ends below the head: names and words are above that.
 function drawDamage(now) {
   const fx = window.innerWidth / app.renderer.width, fy = window.innerHeight / app.renderer.height;
   for (let i = damageFloaters.length - 1; i >= 0; i--) {
@@ -299,7 +347,7 @@ function drawDamage(now) {
     o.el.style.display = "block";
     const t = age / o.ttl;                            // 0..1 through its life
     o.el.style.left = ((app.stage.x + isoX(st.rx, st.ry) * camZoom) * fx) + "px";
-    o.el.style.top = ((app.stage.y + (isoY(st.rx, st.ry, st.rz ?? st.z) - OVERHEAD_HEAD - 18 - t * DAMAGE_RISE) * camZoom) * fy) + "px";
+    o.el.style.top = ((app.stage.y + (isoY(st.rx, st.ry, st.rz ?? st.z) - headUp(st) / 2 - t * DAMAGE_RISE) * camZoom) * fy) + "px";
     o.el.style.opacity = t > 0.5 ? Math.max(0, 1 - (t - 0.5) * 2) : 1; // fade over the back half
   }
 }
@@ -689,7 +737,6 @@ function namesEl() {
 const hpBars = new Map();    // id -> PIXI.Graphics
 const tgtMarkers = new Map(); // id -> PIXI.Graphics (current attack-target marker)
 const BAR_W = 30, BAR_H = 4; // health bar size
-const BAR_HEAD = 40;         // px above the feet anchor for the bar (below the speech)
 const BAR_FONT = 'ui-monospace, Menlo, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
 // Fill color by remaining health fraction (green → yellow → red), ClassicUO-style.
 function hpColor(f) { return f > 0.5 ? 0x46a758 : f > 0.25 ? 0xd9a441 : 0xe5484d; }
@@ -712,7 +759,7 @@ const POISON_COLOR = 0x2fd44a;
 function placeNameLabel(boxes, cx, bottom, w, h) {
   const pad = 2;
   let top = bottom - h, moved = true, guard = 0;
-  while (moved && guard++ < 16) {
+  while (moved && guard++ < 40) {
     moved = false;
     for (const b of boxes) {
       if (cx - w / 2 < b.r && cx + w / 2 > b.l && top < b.b + pad && bottom > b.t - pad) {
@@ -930,7 +977,10 @@ function drawBars(now) {
   // labels, never take away one `settings.names` already asked for.
   const plates = platesActive();
   const plateMobiles = plates && plateAllowed(true, false);
-  const nameBoxes = []; // this pass's placed name-label boxes, for placeNameLabel()
+  labelBoxes = []; softNames = [];
+  nameTops.clear();
+  // A clicked name is already up as a line of text; the standing one steps aside.
+  const clicked = new Set(overheads.filter((o) => o.type === 6).map((o) => o.id + "\n" + o.text));
   const nameJobs = []; // {d, serial, cx, naturalBottom, nm} — laid out after the loop, once, in a deterministic order
   let changed = false;
   const lastAttack = (scene.lastAttack | 0) >>> 0; // current auto-attack target (0 = none)
@@ -949,12 +999,14 @@ function drawBars(now) {
     if (!st) continue;                       // not yet interpolated / left view
     const x = isoX(st.rx, st.ry);
     const feetY = isoY(st.rx, st.ry, st.rz ?? st.z);
-    const topY = feetY - BAR_HEAD;       // name + target marker: above the head
+    const headY = feetY - headUp(st);    // name + target marker: above the head
     const barY = feetY + 2;              // HP bar: down at the feet (ClassicUO-style)
     // Is this the current attack target (ours or the server's combatant)?
     // Highlight its bar + draw a marker.
     const serial = m.serial >>> 0;
+    let topY = headY;
     const tgt = (lastAttack !== 0 && serial === lastAttack) || (combatant !== 0 && serial === combatant);
+    if (tgt) topY -= 12;                 // the marker comes first, the name above it
     // --- HP bar (only when the server gave us hits/hitsMax) ---
     if (settings.bars && (m.hitsMax | 0) > 0 && (settings.barsWhen === "always" || (m.hits | 0) < (m.hitsMax | 0))) {
       seen.add(id);
@@ -992,7 +1044,7 @@ function drawBars(now) {
       }
       const fx = window.innerWidth / app.renderer.width, fy = window.innerHeight / app.renderer.height;
       nameJobs.push({ d, serial, cx: (app.stage.x + x * camZoom) * fx,
-        naturalBottom: (app.stage.y + (topY - 2) * camZoom) * fy, nm: text });
+        naturalBottom: (app.stage.y + topY * camZoom) * fy, nm: text, id });
     }
     // --- target marker (red diamond above the target; works even with no HP bar) ---
     if (tgt) {
@@ -1003,7 +1055,7 @@ function drawBars(now) {
         mk.poly([0, -5, 5, 0, 0, 5, -5, 0]).fill(0xff2d2d).stroke({ color: 0x000000, width: 1 });
         barLayer.addChild(mk); tgtMarkers.set(id, mk); changed = true;
       }
-      mk.x = x; mk.y = topY - 14; mk.visible = true;
+      mk.x = x; mk.y = headY - 4; mk.visible = true;
     } else {
       const mk = tgtMarkers.get(id); if (mk) mk.visible = false;
     }
@@ -1019,8 +1071,8 @@ function drawBars(now) {
     // of up to 60 single-clicks whose replies arrive as overhead speech and
     // journal lines, which is not a thing to do silently on a keychord. Bind the
     // `all names` macro (or press G) to fill the gaps.
-    const nm = (m.name || (plateMobiles ? oplName(serial) : "") || "").trim();
-    if (nm && !/^no\s*draw$/i.test(nm) && (settings.names || plateMobiles)) {
+    const nm = (m.name || (plateMobiles ? oplName(serial) : "") || "").replace(/\s+/g, " ").trim();
+    if (nm && !/^no\s*draw$/i.test(nm) && (plateMobiles || settings.names && !clicked.has(id + "\n" + nm))) {
       seen.add(id);
       let d = nameDivs.get(id);
       if (!d) {
@@ -1037,14 +1089,13 @@ function drawBars(now) {
       if (d._t !== nm) { paintUoFont(d, nm); d._t = nm; d._measure = true; }
       if (d._noto !== m.noto) {
         const c = cssColor(notoColor(m.noto));
-        if (d.classList.contains("uo")) d.style.backgroundColor = c;
-        else d.style.color = c;
+        d.style.color = c;
         d._noto = m.noto;
       }
       const fx = window.innerWidth / app.renderer.width, fy = window.innerHeight / app.renderer.height;
       const cx = (app.stage.x + x * camZoom) * fx;
-      const naturalBottom = (app.stage.y + (topY - 2) * camZoom) * fy;
-      nameJobs.push({ d, serial, cx, naturalBottom, nm });
+      const naturalBottom = (app.stage.y + topY * camZoom) * fy;
+      nameJobs.push({ d, serial, cx, naturalBottom, nm, id, soft: !plateMobiles && !tgt });
     } else {
       const d = nameDivs.get(id); if (d) d.style.display = "none";
     }
@@ -1069,17 +1120,22 @@ function drawBars(now) {
       d._measure = false;
     }
   }
-  // Write phase: sort deterministically (by on-screen bottom, then serial) so
-  // the greedy de-collide pass below always visits labels in the same order
+  // Write phase: sort deterministically (the front one first, as whoever stands
+  // behind makes room; then serial) so the greedy de-collide pass below always visits labels in the same order
   // regardless of scene.mobiles' iteration order (a Rust HashMap — unordered,
   // so it can reshuffle frame-to-frame as mobiles enter/leave view). Without
   // this, which label gets nudged out of a collision could swap arbitrarily.
-  nameJobs.sort((a, b) => a.naturalBottom - b.naturalBottom || a.serial - b.serial);
-  for (const { d, cx, naturalBottom } of nameJobs) {
-    const bottom = placeNameLabel(nameBoxes, cx, naturalBottom, d._w, d._h);
+  nameJobs.sort((a, b) => b.naturalBottom - a.naturalBottom || a.serial - b.serial);
+  const placed = [];
+  for (const { d, cx, naturalBottom, id, soft } of nameJobs) {
+    const bottom = placeNameLabel(placed, cx, naturalBottom, d._w, d._h);
     d.style.left = cx + "px";
     d.style.top = bottom + "px";
     d.style.display = "block";
+    const box = placed[placed.length - 1];
+    if (soft) softNames.push({ d, id, box });
+    else { labelBoxes.push(box); d.style.visibility = ""; }
+    if (id) nameTops.set(id, Math.min(nameTops.get(id) ?? Infinity, bottom - d._h));
   }
   // Prune name/bar objects whose mobile left view (don't leak PIXI objects / DOM).
   for (const [id, g] of hpBars) if (!seen.has(id)) { barLayer.removeChild(g); g.destroy(); hpBars.delete(id); changed = true; }

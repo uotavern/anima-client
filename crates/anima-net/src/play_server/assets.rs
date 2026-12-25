@@ -1142,19 +1142,21 @@ pub(super) fn serve_font_text(fonts: &Option<Arc<Fonts>>, raw_url: &str, req: ti
     let q = raw_url.split_once('?').map(|(_, q)| q).unwrap_or("");
     let mut font = 0usize;
     let mut uni = true;
+    let mut max_width = 0;
     let mut text = String::new();
     for pair in q.split('&') {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
         match k {
             "font" => font = v.parse().unwrap_or(0),
             "uni" => uni = v != "0",
+            "w" => max_width = v.parse().unwrap_or(0),
             "t" => {
                 text = urlencoding_decode(v);
             }
             _ => {}
         }
     }
-    match fonts.render_text(font, uni, &text) {
+    match fonts.render_text(font, uni, &text, max_width) {
         Some(img) => respond_png(req, img.to_png()),
         None => {
             let _ = req.respond(Response::from_string("empty").with_status_code(404));

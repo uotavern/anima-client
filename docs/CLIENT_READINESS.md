@@ -728,3 +728,26 @@ to a healer as a ghost and was resurrected. What this turned up:
 
 One 0.2 s stall was seen at the first death and did not come back in three more;
 its cause is not known.
+
+## Names, speech and spell words (2026-12-25)
+
+Compared with ClassicUO's overhead text and looked at on a live local shard: a
+crowd, long and Korean lines, yells, whispers, emotes, a real spell, a rat, a
+dragon, a rider, both fonts, and a double-density screen.
+
+- Text started at a fixed height, so it lay over faces, horses and dragons and
+  floated far above a rat. It starts at the drawn head now: target marker, name,
+  then words with the newest lowest.
+- Lines ran to any length and different speakers wrote over each other. They break
+  at 200 px, five per speaker. Whoever stands behind makes room; a bystander's name
+  is hidden while words cover it; in a crowd too dense for that the line goes half
+  transparent.
+- Everything is one size and one font, clicked names included. Letters sit at their
+  own height ("p", "y" and "g" stood too high), and the black outline shows, which
+  the browser had been cutting off.
+- A clicked name no longer stacks up or repeats the standing one. Damage numbers
+  rise over the body, not over the words.
+- Names were written across the status panel and the minimap; they go under them.
+- An ethereal mount was invisible and dyed mounts lost their color. Both are drawn.
+
+The standing names still come only when asked for (G), as before.

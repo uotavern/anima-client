@@ -244,3 +244,76 @@ test("the health bar goes green, amber, red as it drains", () => {
   eq(c(0.25), 0xe5484d, "a quarter: red");
   eq(c(0), 0xe5484d, "dead: red");
 });
+
+// ── words over heads ───────────────────────────────────────────────────────
+// Two people a tile or so apart; every label measures 60×14.
+function talkCtx() {
+  const ctx = ovCtx();
+  ctx.run(`
+    settings.speechFade = false; camZoom = 1;
+    app.renderer.width = innerWidth; app.renderer.height = innerHeight; barLayer = new PIXI.Container();
+    scene.mobiles = [{ serial: 5, name: "Opal", noto: 1 }, { serial: 6, name: "Bram", noto: 1 }];
+    anim.set("m5", { rx: 30, ry: 10, z: 0, headUp: 60 }); anim.set("m6", { rx: 29.5, ry: 9.8, z: 0, headUp: 60 });
+    paintUoFont = (el, text) => { el.textContent = text; };
+    app.stage.x = 0; app.stage.y = 0;
+    draw = () => { drawBars(0); for (const d of nameDivs.values()) { d._w = 60; d._h = 14; } drawBars(0);
+                   for (const o of overheads) { o.el._w = o.w || 60; o.el._h = o.h || 14; o.el._measure = false; } drawOverheads(0); };
+    box = (el, w, h) => { const x = parseFloat(el.style.left), b = parseFloat(el.style.top); return { l: x - w / 2, r: x + w / 2, t: b - h, b }; };
+  `);
+  return ctx;
+}
+const clear = (a, b) => a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t;
+
+test("a name sits over the head and the words over the name, newest lowest", () => {
+  const ctx = talkCtx();
+  ctx.run(`scene.mobiles.pop(); addOverhead("m5", "first", 0, 0, 0); addOverhead("m5", "second", 0, 0, 0); draw();`);
+  const feet = ctx.run("isoY(30, 10, 0)");
+  const name = ctx.run(`box(nameDivs.get("m5"), 60, 14)`), [first, second] = [0, 1].map((i) => ctx.run(`box(overheads[${i}].el, 60, 14)`));
+  eq(name.b, feet - 66, "clear of a 60 px body");
+  ok(second.b <= name.t && first.b <= second.t);
+  ok(name.t - second.b < 4 && second.t - first.b < 4, "and close together");
+});
+
+test("two people talking side by side do not write over each other", () => {
+  const ctx = talkCtx();
+  ctx.run(`addOverhead("m5", "hello there", 0, 0, 0); addOverhead("m6", "good day", 0, 0, 0); draw();`);
+  const [a, b] = [0, 1].map((i) => ctx.run(`box(overheads[${i}].el, 60, 14)`));
+  ok(clear(a, b), JSON.stringify([a, b]));
+});
+
+test("a bystander's name gives way to words, a target's does not", () => {
+  const ctx = talkCtx();
+  ctx.run(`addOverhead("m5", "a long story", 0, 0, 0); overheads[0].w = 180; overheads[0].h = 60; draw();`);
+  eq(ctx.run(`nameDivs.get("m6").style.visibility`), "hidden");
+  ok(ctx.run(`nameDivs.get("m5").style.visibility`) !== "hidden", "the speaker's own stays");
+  ctx.run(`scene.lastAttack = 6; draw();`);
+  ok(ctx.run(`nameDivs.get("m6").style.visibility`) !== "hidden");
+  ok(clear(ctx.run(`box(overheads[0].el, 180, 60)`), ctx.run(`box(nameDivs.get("m6"), 60, 14)`)), "the words move instead");
+});
+
+test("a clicked name shows once, and a speaker keeps five lines", () => {
+  const ctx = talkCtx();
+  ctx.run(`addOverhead("m5", "Opal", 6, 0, 0); addOverhead("m5", "Opal", 6, 0, 0); draw();`);
+  eq(ctx.run("overheads.length"), 1);
+  eq(ctx.run(`nameDivs.has("m5")`), false, "the standing name is not repeated under it");
+  ctx.run(`for (let i = 0; i < 7; i++) addOverhead("m5", "line " + i, 0, 0, 0);`);
+  deepEq(ctx.run("overheads.map((o) => o.text)"), ["line 2", "line 3", "line 4", "line 5", "line 6"]);
+});
+
+test("the head height holds through a walk and comes down after a ride", () => {
+  const ctx = ovCtx();
+  ctx.run(`st = {}; for (const up of [60, 63, 58, 61]) noteHead(st, "walk", up); for (let i = 0; i < 40; i++) noteHead(st, "walk", 58);`);
+  ok(Math.abs(ctx.run("st.headUp") - 63) < 0.1, "the tallest step, not the last");
+  ctx.run(`for (let i = 0; i < 40; i++) noteHead(st, "ride", 80);`);
+  ok(Math.abs(ctx.run("st.headUp") - 80) < 0.1);
+  ctx.run(`for (let i = 0; i < 40; i++) noteHead(st, "walk", 60);`);
+  ok(Math.abs(ctx.run("st.headUp") - 60) < 0.1);
+});
+
+test("someone at the top edge is still readable, line by line", () => {
+  const ctx = talkCtx();
+  ctx.run(`scene.mobiles.pop(); app.stage.y = 40 - isoY(30, 10, 0);
+           for (const t of ["one", "two", "three"]) addOverhead("m5", t, 0, 0, 0); draw();`);
+  const b = [0, 1, 2].map((i) => ctx.run(`box(overheads[${i}].el, 60, 14)`));
+  ok(b[0].t >= 0 && b[0].b <= b[1].t && b[1].b <= b[2].t, JSON.stringify(b));
+});

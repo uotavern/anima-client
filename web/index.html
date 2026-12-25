@@ -267,38 +267,41 @@
         font-size: 14px; letter-spacing: .06em; white-space: nowrap;
         pointer-events: none; /* never block clicks */
       }
-      /* crisp DOM name labels over the (pixel-upscaled) game canvas */
-      #names { position: fixed; inset: 0; pointer-events: none; z-index: 13; overflow: hidden; }
+      /* crisp DOM name labels over the (pixel-upscaled) game canvas, under every panel */
+      #names { position: fixed; inset: 0; pointer-events: none; z-index: 6; overflow: hidden; }
+      #hud, #minimap, #minilabel { z-index: 7; }
       .nm-label {
         position: fixed; transform: translate(-50%, -100%); white-space: nowrap;
-        font: 600 12px ui-monospace, Menlo, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+        font: 600 13px ui-monospace, Menlo, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
         text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000;
       }
       .oh-label {  /* floating speech / single-click names */
-        position: fixed; transform: translate(-50%, -100%); white-space: nowrap; text-align: center;
-        font: 600 14px ui-monospace, Menlo, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+        position: fixed; transform: translate(-50%, -100%); text-align: center;
+        width: max-content; max-width: 200px; overflow-wrap: anywhere; word-break: keep-all;
+        font: 600 13px ui-monospace, Menlo, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
         text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000;
       }
-      /* Unicode `unifont*.mul` glyphs (1-bit white) painted via CSS mask so the
-         notoriety/speech hue is the element's background (ClassicUO FontsLoader). */
+      /* Unicode `unifont*.mul` glyphs (1-bit white), as a mask over a box of the
+         notoriety/speech color (ClassicUO FontsLoader). The mask is on the inner box
+         because it would also cut off the black outline, which is on the label. */
       .nm-label.uo, .oh-label.uo {
-        font-size: 0; line-height: 0; padding: 0; text-shadow: none;
-        -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
-        -webkit-mask-size: 100% 100%; mask-size: 100% 100%;
+        font-size: 0; line-height: 0; text-shadow: none; max-width: none;
         filter: drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000)
                 drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000);
       }
-      /* Per-message-type styling (ClassicUO): yells loud, whispers quiet, emotes
-         italic, power words distinct. Color comes from the server hue (see msgColor). */
-      .oh-label.oh-yell    { font-size: 16px; font-weight: 800; letter-spacing: .02em; }
-      .oh-label.oh-whisper { font-size: 12px; opacity: .82; }
+      .nm-label.uo::before, .oh-label.uo::before {
+        content: ""; position: absolute; inset: 0; background: currentColor; image-rendering: pixelated;
+        -webkit-mask: var(--uo-text) 0 0 / 100% 100% no-repeat; mask: var(--uo-text) 0 0 / 100% 100% no-repeat;
+      }
+      /* One size for all of it, as in ClassicUO; the kinds differ in color (see
+         msgColor) and, in the system font, in weight and slant. */
+      .oh-label.oh-yell    { font-weight: 800; }
       .oh-label.oh-emote   { font-style: italic; font-weight: 500; }
-      .oh-label.oh-spell   { font-weight: 700; letter-spacing: .06em;
-        text-shadow: 0 0 5px currentColor, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000; }
+      .oh-label.oh-spell   { font-weight: 700; }
       .oh-label.oh-name    { font-weight: 700; }  /* single-click name in notoriety colour */
       .dmg-label {  /* floating combat damage numbers */
         position: fixed; transform: translate(-50%, -100%); white-space: nowrap; color: #e5484d;
-        font: 700 16px ui-monospace, Menlo, "Malgun Gothic", sans-serif;
+        font: 700 14px ui-monospace, Menlo, "Malgun Gothic", sans-serif;
         text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;
       }
       .dmg-label.self { color: #ff9a3c; }

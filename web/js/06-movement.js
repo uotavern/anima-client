@@ -837,10 +837,10 @@ function renderFrame(dt) {
   drawMobs();
   drawAuras();
   drawTargetFrame();
+  drawBars(now);        // before the words, which keep clear of the names it places
   drawOverheads(now);
   drawDamage(now);
   drawEffects(now);
-  drawBars(now);
 
   // fps / worst-frame
   diag.frames++; diag.acc += dt; diag.worstFrame = Math.max(diag.worstFrame, dt);
@@ -1083,6 +1083,15 @@ const _LO_0 = [5, 4, 3, 24, 13, 8, 9, 14, 15, 19, 7, 23, 17, 22, 10, 11, 12, 16,
 const _LO_3 = [20, 5, 4, 3, 24, 13, 8, 9, 14, 15, 19, 7, 23, 17, 22, 12, 10, 11, 16, 18, 6, 1, 2]; // facing viewer → cloak behind
 const LAYER_ORDER_DIR = [_LO_0, _LO_DEF, _LO_DEF, _LO_3, _LO_DEF, _LO_DEF, _LO_DEF, _LO_DEF];
 const layerRank = (l, dir) => LAYER_ORDER_DIR[dir & 7].indexOf(l | 0); // -1 = not drawn
+
+// Height of the head for the text above it (headUp). The tallest frame this way
+// round, or the words would bob with every step; swings are left out for the same
+// reason, and a turn is eased.
+function noteHead(st, shape, up) {
+  st.headMax = st.headShape === shape ? Math.max(st.headMax, up) : up;
+  st.headShape = shape;
+  st.headUp = st.headUp ? st.headUp + (st.headMax - st.headUp) * 0.2 : up;
+}
 
 // ClassicUO `MobileView.DrawInternal` draws each mobile part as horizontal
 // strips whose depth increases toward the feet (`depth + 1 + i*2`). A raised
@@ -1521,20 +1530,21 @@ function drawMobs() {
           cx: c ? c[0] : null,
           cy: c ? c[1] : null,
         });
-        entries.push({ key, tex: t, rank, interactive, cx: c ? c[0] : null, cy: c ? c[1] : null });
+        entries.push({ key, tex: t, rank, interactive, cx: c ? c[0] : null, cy: c ? c[1] : null, late: !fromUrl });
       }
     };
     // MOUNT (behind the rider): the layer-25 item's AnimID animated as an animal
     // (walk=0/run=1/stand=2) driven by the rider's movement; rider uses ONMOUNT groups.
     if (mountAnim > 0 && !ghost) {
+      const mh = stateHue || (ent && (ent.mountHue | 0)) || 0, mq = mh ? `?hue=${mh}` : "";
       const mg = moving ? (running ? 1 : 0) : 2;
       const mFrames = framesFor(mountAnim, mg, d);
       const mFrame = moving ? Math.floor((st.animPhase || 0) * mFrames) % mFrames : 0;
       if (moving && st.prevMountKey !== `${mg}/${d}`) {
-        for (let f = 0; f < mFrames; f++) texFor(`anim/${mountAnim}/${mg}/${d}/${f}.png`);
+        for (let f = 0; f < mFrames; f++) texFor(`anim/${mountAnim}/${mg}/${d}/${f}.png${mq}`);
         st.prevMountKey = `${mg}/${d}`;
       }
-      part("mount", `anim/${mountAnim}/${mg}/${d}/${mFrame}.png`, -1, false, mountAnim, mg, mFrame);
+      part("mount", `anim/${mountAnim}/${mg}/${d}/${mFrame}.png${mq}`, -1, false, mountAnim, mg, mFrame);
     }
     // BODY (hued by skin).
     const bodyHue = stateHue || skinHue;
@@ -1594,6 +1604,10 @@ function drawMobs() {
     // the seat while the actual World/prediction state never changes (trySit()).
     const x = seat ? isoX(seat.x, seat.y) + seat.dx : isoX(st.rx, st.ry);
     const y = seat ? isoY(seat.x, seat.y, seat.z) + seat.dy : isoY(st.rx, st.ry, st.rz ?? st.z);
+    // Not from a frame that only stands in for one still loading: just after getting
+    // off a horse that is the rider, and the words would stay up there.
+    const own = entries.find((e) => e.key === "body" && e.cx != null && !e.late);
+    if (own && !st.act) noteHead(st, `${bodyAnim}/${mountAnim > 0}/${!!seat}/${d}`, own.tex.height + own.cy + 3 - mountOff);
     if (entries.length) {
       entries.sort((a, b) => a.rank - b.rank);
       // zIndex only changes when the mobile crosses a tile (assigning it forces a

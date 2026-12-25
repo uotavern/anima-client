@@ -55,13 +55,8 @@ pub(super) fn mobiles_json(world: &World, look: &Look, player: &Mobile) -> Vec<V
             // A mounted mobile wears a "mount item" on layer 25 (0x19); its tiledata
             // AnimID IS the mount's animal body. Resolve it (0 = not mounted) so the
             // renderer can draw the mount under the rider with the ONMOUNT groups.
-            let mount = world
-                .items
-                .values()
-                .find(|it| it.container == Some(m.serial) && it.layer == 25);
-            let (mount_anim, mount_off) = mount.map_or((0u16, 0i8), |it| {
-                mount_info_for(it.graphic, &|g| look.item_anim(g))
-            });
+            let mount = mount_look(world, look, m.serial);
+            let (mount_anim, mount_off, mount_hue) = mount.unwrap_or_default();
             let mut v = json!({
                 "serial": m.serial,
                 "x": m.pos.x, "y": m.pos.y, "z": m.pos.z, "dir": m.direction,
@@ -69,7 +64,7 @@ pub(super) fn mobiles_json(world: &World, look: &Look, player: &Mobile) -> Vec<V
                 "hits": m.hits, "hitsMax": m.hits_max,
                 "hue": hue, "equip": equip,
                 "mounted": mount.is_some() as u8, "mountAnim": mount_anim,
-                "mountOff": mount_off
+                "mountOff": mount_off, "mountHue": mount_hue
             });
             merge_obj(&mut v, hidden_field(m.hidden));
             merge_obj(&mut v, running_field(m.running));
@@ -585,14 +580,16 @@ pub(super) fn container_info_json(
         .collect()
 }
 
-/// The player's mount item (layer 25): animal body to draw under the rider,
-/// plus the table's vertical rider offset. `(0, 0)` = on foot.
-pub(super) fn player_mount_info(world: &World, look: &Look, player: &Mobile) -> (u16, i8) {
-    world
+/// The mount item (layer 25) of `rider`: the animal body to draw under them, the
+/// table's vertical rider offset, and the hue. `None` = on foot. The body goes
+/// through `Body.def` like any other: an ethereal horse has no frames of its own,
+/// only a line there saying which horse to draw, and that it is see-through.
+pub(super) fn mount_look(world: &World, look: &Look, rider: u32) -> Option<(u16, i8, u16)> {
+    let it = world
         .items
         .values()
-        .find(|it| it.container == Some(player.serial) && it.layer == 25)
-        .map_or((0, 0), |it| {
-            mount_info_for(it.graphic, &|g| look.item_anim(g))
-        })
+        .find(|it| it.container == Some(rider) && it.layer == 25)?;
+    let (body, off) = mount_info_for(it.graphic, &|g| look.item_anim(g));
+    let (body, hue) = look.remap(body, it.hue);
+    Some((body, off, hue))
 }

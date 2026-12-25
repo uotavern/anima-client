@@ -80,7 +80,8 @@ impl Hues {
 ///
 /// `hue` is the packet-form value: `id = hue & 0x3FFF` (0 = no-op), and
 /// `0x8000` flags a *partial* hue (only gray pixels — `r==g==b` — are
-/// recolored). For each affected opaque pixel the ramp index is the pixel's
+/// recolored). `0x4000` is *spectral*: no color at all, a black shade that is
+/// thinner the brighter the pixel was (`IsometricWorld.fx`). For each affected opaque pixel the ramp index is the pixel's
 /// **5-bit red** field — ClassicUO `GetColor16` uses `(c >> 10) & 0x1F` on the
 /// original 16-bit colour. After our 5→8 expansion (`(r << 3) | (r >> 2)`)
 /// that is `px[0] >> 3`, not a 0..255 rescale, which would map dark reds
@@ -100,6 +101,13 @@ pub fn apply_hue(img: &mut crate::art::Image, hues: &Hues, hue: u16) {
 /// fireball comes out at the wrong brightness. On a grey source the two agree
 /// exactly, which is why plenty of effects looked right anyway.
 pub fn apply_hue_channel(img: &mut crate::art::Image, hues: &Hues, hue: u16, effect: bool) {
+    if hue & 0x4000 != 0 {
+        for px in img.rgba.chunks_exact_mut(4).filter(|px| px[3] != 0) {
+            let alpha = 255 - (px[0] as u16 * 3 / 2).min(255);
+            px.copy_from_slice(&[0, 0, 0, alpha as u8]);
+        }
+        return;
+    }
     let id = hue & 0x3FFF;
     if id == 0 {
         return;
@@ -127,6 +135,21 @@ mod tests {
 
     fn test_hues(ramp: [[u8; 4]; BLOCK_COLORS]) -> Hues {
         Hues { table: vec![ramp] }
+    }
+
+    #[test]
+    fn a_spectral_hue_is_a_shade_thinner_where_the_art_is_bright() {
+        let hues = test_hues([[200, 0, 0, 255]; BLOCK_COLORS]);
+        let mut img = crate::art::Image {
+            width: 4,
+            height: 1,
+            rgba: vec![0, 0, 0, 255, 100, 9, 9, 255, 255, 9, 9, 255, 0, 0, 0, 0],
+        };
+        apply_hue(&mut img, &hues, 0x4001);
+        assert_eq!(
+            img.rgba,
+            [0, 0, 0, 255, 0, 0, 0, 105, 0, 0, 0, 0, 0, 0, 0, 0]
+        );
     }
 
     #[test]
