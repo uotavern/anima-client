@@ -1138,6 +1138,7 @@ function landShaderFor(tex) {
       resources: { uTexture: src },
     });
     landShaders.set(src.uid, shader);
+    src.once("destroy", () => landShaders.delete(src.uid));
     return shader;
   } catch (err) {
     // No custom shader (old GPU, context loss, a PIXI build without it): fall
@@ -1148,6 +1149,15 @@ function landShaderFor(tex) {
     landShaderBroken = true;
     return null;
   }
+}
+
+// A mesh that takes its geometry with it. PIXI leaves a geometry alone when its
+// mesh is destroyed, in case others share it, so ours stayed in memory and on the
+// GPU for every sloped tile ever walked past.
+function meshOwning(geometry, options) {
+  const mesh = new PIXI.Mesh({ geometry, ...options });
+  mesh.once("destroyed", () => geometry.destroy(true));
+  return mesh;
 }
 
 function makeStretchedTile(x, y, z0, z1, z2, z3, tex, light) {
@@ -1171,7 +1181,7 @@ function makeStretchedTile(x, y, z0, z1, z2, z3, tex, light) {
     };
   }
   const geometry = new PIXI.Geometry({ attributes, indexBuffer: [0, 1, 2, 0, 2, 3] });
-  const mesh = new PIXI.Mesh(shader ? { geometry, texture: tex, shader } : { geometry, texture: tex });
+  const mesh = meshOwning(geometry, shader ? { texture: tex, shader } : { texture: tex });
   if (!shader) {
     // Flat fallback: the tile's mean light as a grey tint. Clamped at 1 because
     // a tint cannot brighten, and ClassicUO's light does reach 1.07 on a slope
