@@ -369,6 +369,7 @@ function ingestLiftRejects(s) {
     lastLiftRejectSeq = seq;
     if (cursorItem) clearCursorItem();
     const reason = ev.reason | 0;
+    takeRefused(reason);
     addSysMessage(LIFT_REJECT_MSG[reason] || LIFT_REJECT_MSG[LIFT_REJECT_MSG.length - 1]);
   }
 }

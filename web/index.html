@@ -439,6 +439,10 @@
       /* croppedtext only: clip to the "w" box set inline (see buildGumpElement) —
          a clip box, not a wrap box. */
       .dlg-text-crop { overflow: hidden; }
+      /* htmlgump/xmfhtml*: wraps in its box and, where there is room, scrolls. */
+      .dlg-html { white-space: normal; overflow-wrap: break-word; box-sizing: border-box; }
+      .dlg-scroll { overflow-y: auto; scrollbar-width: thin; }
+      .dlg-html-bg { padding: 4px; background: rgba(255, 255, 255, .07); border-radius: 4px; }
       /* UO gump-HTML tags (renderGumpHtml in main.js), scoped under .dialog-win
          like the rest of this block so no other UI is affected. CENTER/LEFT/
          RIGHT are block-level wrappers spanning the full width of whatever box

@@ -293,6 +293,7 @@ fn gump_element_json(e: &GumpElement) -> Value {
             h,
             text,
             page,
+            ..
         } => {
             let text = match text {
                 HtmlText::Literal(s) => json!({ "literal": s }),
@@ -2727,6 +2728,9 @@ mod tests {
                 id: 1042971,
                 args: Some("a\tb".into()),
             },
+            background: false,
+            scrollbar: false,
+            color: 0,
             page: 0,
         };
         let v = gump_element_json(&el);

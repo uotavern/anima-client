@@ -684,8 +684,9 @@ Checked in headless Chrome on a live local shard, with real key and mouse events
   mobile's name or the item's tile name.
 
 Not checked: a screen reader, the installed apps, and the house editor by
-keyboard on a live shard. Shops, trades and server dialogs are in the next section. The world itself still
-needs a mouse for anything the target and attack keys do not reach.
+keyboard on a live shard. Shops, trades and server dialogs are in the next
+section. The world itself still needs a mouse for anything the target and attack
+keys do not reach.
 
 ## Shops, trades and server dialogs (2026-12-25)
 
@@ -704,4 +705,26 @@ all worked. What this turned up:
   several, shows the total and sends them together, never more than the stock.
 - Long names were cut off; they wrap. List dialogs name each button by its row.
 
-Purchases were made by a staff character, which vendors do not charge.
+Purchases were made by a staff character, which vendors do not charge; a paid one
+is in the next section.
+
+## An ordinary character's round (2026-12-25)
+
+Played with a character that is not staff, mouse and keyboard, on a live local
+shard: paid for goods, was refused goods it could not afford, banked part of a
+gold pile, killed a monster, died, took its things back from the corpse, walked
+to a healer as a ghost and was resurrected. What this turned up:
+
+- "Loot all" did nothing under the mouse. A corpse window is dragged by its whole
+  body, and raising it on the press made the browser drop the button's click.
+- Once pressed, it asked for everything at once. The server accepts one lift per
+  half second, so a corpse gave up only its first item. Items now go one by one,
+  a lift refused as too soon is tried again, and walking away ends it.
+- A bank box and a backpack opened exactly on top of each other. A second window
+  of a kind now steps aside.
+- Long text in server dialogs ran out of its box, the healer's question included.
+  It wraps, scrolls where there is room, and takes the server's color, made
+  lighter where it would not show on a dark window.
+
+One 0.2 s stall was seen at the first death and did not come back in three more;
+its cause is not known.

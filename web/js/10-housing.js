@@ -699,9 +699,50 @@ function isCorpseContainer(serial) {
 // `GameActions.GrabItem` is exactly this pair of packets.
 //
 // The lift is required: a drop with nothing held is discarded server-side.
+//
+// One at a time: a server takes one lift per half second (ServUO
+// `Mobile.ActionDelay`) and refuses the rest, so a corpse asked for all at once
+// gave up only its first item.
+const TAKE_GAP_MS = 600, TAKE_WAIT_MS = 1500, TAKE_TRIES = 4;
+let takeQueue = [];            // { serial, cont, tries, sentAt, refused }; the head is under way
+let takeTimer = 0;
 function grabItem(serial) {
+  serial >>>= 0;
+  if (grabDestination() == null) { addSysMessage("No backpack to loot into."); return; }
+  if (takeQueue.some((t) => t.serial === serial)) return;
+  const it = findSceneItem(serial);
+  takeQueue.push({ serial, cont: it ? it.cont >>> 0 : 0, tries: 0, sentAt: 0, refused: false });
+  if (!takeTimer) stepTakes();
+}
+function stepTakes() {
+  takeTimer = 0;
+  const now = performance.now(), head = takeQueue[0];
+  if (head && head.tries) {
+    const it = findSceneItem(head.serial), there = it && (it.cont >>> 0) === head.cont;
+    if (!there || (head.refused ? head.tries >= TAKE_TRIES : now - head.sentAt >= TAKE_WAIT_MS)) takeQueue.shift();
+  }
+  // Whatever left on its own meanwhile (someone else was faster) is not chased.
+  while (takeQueue.length && !takeQueue[0].tries && takeQueue[0].cont && !findSceneItem(takeQueue[0].serial)) takeQueue.shift();
+  const next = takeQueue[0];
+  if (!next) return;
+  // A lift while the hand is full is refused too.
+  if (!cursorItem && (!next.tries || next.refused)) {
+    next.tries++; next.sentAt = now; next.refused = false;
+    sendTake(next.serial);
+  }
+  takeTimer = setTimeout(stepTakes, next.sentAt === now ? TAKE_GAP_MS : 150);
+}
+// The server refused a lift (0x27). 5 is "too soon", worth another try; out of
+// range or sight will be so for the rest as well; anything else is this item's.
+function takeRefused(reason) {
+  const head = takeQueue[0];
+  if (!head || !head.tries) return;
+  if (reason === 1 || reason === 2) takeQueue = [];
+  else { head.refused = true; if (reason !== 5) head.tries = TAKE_TRIES; }
+}
+function sendTake(serial) {
   const bp = grabDestination();
-  if (bp == null) { addSysMessage("No backpack to loot into."); return; }
+  if (bp == null) return;
   // Without an amount the server is asked for one, not for the whole pile.
   const it = findSceneItem(serial), amount = it ? it.amount | 0 : 0;
   sendInput("pickup:" + (serial >>> 0) + (amount > 1 ? ":" + amount : ""));
@@ -1178,9 +1219,7 @@ function refreshContainer(serial) {
     const all = document.createElement("button");
     all.type = "button"; all.className = "loot-all"; all.textContent = "Loot all";
     all.addEventListener("click", () => {
-      // Snapshot first: `grabItem` mutates the container we are iterating (each
-      // reply removes an item), and the pack can fill part-way through, which
-      // simply leaves the rest on the corpse.
+      // The pack can fill part-way through, which simply leaves the rest.
       for (const it of items) grabItem(it.serial >>> 0);
     });
     bar.appendChild(all);
@@ -1900,6 +1939,19 @@ function gumpSanitizeColor(raw) {
   const name = (raw || "").trim().toLowerCase();
   return GUMP_NAMED_COLORS.has(name) ? name : null;
 }
+// Servers pick text colors for light stone and parchment. Our windows are dark,
+// so a dark one is lifted toward white, keeping its hue.
+function gumpReadableColor(color) {
+  if (color === "black") return null;
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(color || "");
+  if (!m) return color;
+  const hex = m[1].length === 3 ? m[1].replace(/./g, "$&$&") : m[1];
+  const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const light = 0.3 * rgb[0] + 0.59 * rgb[1] + 0.11 * rgb[2];
+  if (light >= 70) return color;
+  const mix = (70 - light) / (255 - light);
+  return "#" + rgb.map((v) => Math.round(v + (255 - v) * mix).toString(16).padStart(2, "0")).join("");
+}
 // Decode the handful of entities UO gump text actually uses. Deliberately a
 // fixed whitelist regex (not a generic &name; decoder) — only ever produces
 // plain characters, never re-introduces '<'/'>' as anything but literal text
@@ -2009,7 +2061,7 @@ function renderGumpHtml(raw, boxWidth) {
       case "SMALL": openInline("gh-small", name); break;
       case "BASEFONT": {
         const cm = rest.match(/color\s*=\s*"?([^"\s>]+)"?/i);
-        color = cm ? gumpSanitizeColor(cm[1]) : null; // bare <basefont> resets
+        color = cm ? gumpReadableColor(gumpSanitizeColor(cm[1])) : null; // bare <basefont> resets
         break;
       }
       // Unknown tag (<A HREF>, <P>, …): stripped, inner text kept — track it
@@ -2035,13 +2087,22 @@ function buildGumpElement(win, e) {
     // hidden at exactly w px) — it never wraps, it clips. Plain text (no w,
     // scene.rs's parse_gump_layout never emits one for it) gets no width and
     // no clip, just runs on past its start point; both are single-line
-    // (.dlg-text: white-space: nowrap, in index.html). This same shape also
-    // carries a resolved htmlgump/xmfhtml* block (anima-net's scene.rs shapes
-    // both identically, `w` always present for those) — either way `s` may
+    // (.dlg-text: white-space: nowrap, in index.html). With `h` it is an
+    // htmlgump/xmfhtml* block, which wraps inside its box. Either way `s` may
     // carry raw UO gump-HTML (`<CENTER>…</CENTER>`, `<basefont color=…>`,
     // …), which renderGumpHtml turns into safe, styled DOM nodes instead of
     // literal tag text.
     if (e.w) { node.classList.add("dlg-text-crop"); node.style.width = (e.w | 0) + "px"; }
+    if (e.w && e.h) {
+      node.classList.add("dlg-html");
+      if (e.bg) node.classList.add("dlg-html-bg");
+      // Whole lines only: a low box would show the top half of a second one.
+      const line = 12.5, lines = Math.max(1, Math.floor((e.h | 0) / line));
+      const tall = e.sb || lines >= 4;
+      if (tall) node.classList.add("dlg-scroll");
+      node.style.height = (tall || e.bg ? e.h | 0 : lines * line) + "px";
+      if (e.c) node.style.color = gumpReadableColor(gumpSanitizeColor(e.c)) || "";
+    }
     node.appendChild(renderGumpHtml(e.s || "", e.w ? (e.w | 0) : null));
   } else if (e.t === "button") {
     node.classList.add("dlg-btn");

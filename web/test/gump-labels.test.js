@@ -48,3 +48,17 @@ test('a list button is named by the box that ends where it starts', () => {
   for(const i of [1,3]) eq(ctx.run(`__win.nodes[${i}]`).getAttribute('aria-labelledby'),ctx.run(`__win.nodes[${i-1}]`).id);
   eq(setup([label({x:10,w:100}),button({x:190})]).run('__win.nodes[1].getAttribute("aria-labelledby")'),null);
 });
+test('html boxes wrap and scroll, one-line text still runs on', () => {
+  const html = (extra) => ({t:'text',x:50,y:55,w:300,h:140,s:'Do you wish to try?',page:0,...extra});
+  const ctx=setup([html(),html({h:20}),html({h:30,sb:1,bg:1,c:'#ff0000'}),label({w:81})]);
+  const node=(i)=>ctx.run(`__win.nodes[${i}]`), has=(i,c)=>node(i).classList.contains(c);
+  ok(has(0,'dlg-html')&&has(0,'dlg-scroll')); eq(node(0).style.height,'140px');
+  ok(has(1,'dlg-html')&&!has(1,'dlg-scroll')); eq(node(1).style.height,'12.5px','no half line below the first');
+  ok(has(2,'dlg-scroll')&&has(2,'dlg-html-bg')); eq(node(2).style.color,'#ff0000');
+  ok(!has(3,'dlg-html')&&has(3,'dlg-text-crop'));
+});
+test('text colors meant for parchment stay readable on a dark window', () => {
+  const ctx=setup([]), lift=(c)=>ctx.run(`gumpReadableColor(${JSON.stringify(c)})`);
+  eq(lift('#ffffff'),'#ffffff'); eq(lift('black'),null); eq(lift(null),null);
+  const navy=lift('#000080'); ok(navy!=='#000080'&&parseInt(navy.slice(5),16)>parseInt(navy.slice(1,3),16),navy);
+});
