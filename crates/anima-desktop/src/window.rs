@@ -81,7 +81,8 @@ pub fn restore(app: &AppHandle, window: &WebviewWindow, shape: WindowShape) {
                 on_monitor((x, y), (at.x, at.y), (size.width, size.height))
             })
         });
-        if reachable {
+        // Moving a maximized window would push it off the screen.
+        if reachable && !shape.maximized {
             let _ = window.set_position(LogicalPosition::new(x, y));
         }
     }
@@ -118,10 +119,12 @@ fn remember(app: &AppHandle, window: &WebviewWindow) {
     let mut shape = remembered(app);
     shape.borderless = !decorated;
     shape.locked = !window.is_resizable().unwrap_or(true);
-    shape.maximized = window.is_maximized().unwrap_or(false);
-    let covers = shape.maximized
-        || window.is_fullscreen().unwrap_or(false)
-        || window.is_minimized().unwrap_or(false);
+    // macOS calls a full-screen window maximized as well.
+    let full = window.is_fullscreen().unwrap_or(false);
+    if !full {
+        shape.maximized = window.is_maximized().unwrap_or(false);
+    }
+    let covers = shape.maximized || full || window.is_minimized().unwrap_or(false);
     // Keep the ordinary size to return to while the window covers the screen.
     if let (false, Ok(scale), Ok(size), Ok(at)) = (
         covers,

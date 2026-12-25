@@ -2523,6 +2523,7 @@ The options first set aside as "other looks" or "the browser's job", in
   height, whose failure falls back to the server's hint. It is in `canWalk` now.
 - The desktop window saved the full-screen size as its ordinary size, and saved
   nothing when quit from the menu.
+- On a Mac, Cmd+Q and Cmd+M were taken as the game's Q and M keys.
 
 **Differences to know about:**
 - Smooth picture is the browser's own filter, not the xBR shader.
@@ -2534,4 +2535,5 @@ The options first set aside as "other looks" or "the browser's job", in
 - `EnableCaveBorder`, `EnableStatReport`, `EnableSkillReport`, `ToggleCaveTiles`,
   `UseKrEquipUnequipPacket`, `SmoothMovements`: ClassicUO stores them but nothing
   reads them, so there is no behavior to copy.
-- Razor macros: they drive a separate program that this client does not host.
+- Razor and other assistant plugins: they need a .NET runtime and access to the
+  game's packets. Left out by decision on 2026-12-25.

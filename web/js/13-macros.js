@@ -625,6 +625,9 @@ function setupInput() {
   window.addEventListener("keydown", (e) => {
     shiftHeld = e.shiftKey;
     if (chatting) return;
+    // Command shortcuts belong to the app: taking Q or M as a game key here would
+    // stop Cmd+Q from quitting and Cmd+M from minimizing.
+    if (e.metaKey) return;
     // A form field has focus (login form, etc.) → let it receive the keystroke;
     // don't steal movement/hotkey letters (a, w, s, d, m, b, t…) from typing.
     if (isTypingTarget(e.target)) return;
