@@ -42,3 +42,9 @@ test('named item-art reply keeps exact server response identity', () => {
   eq(sent.length,1);
   ok(sent[0].includes('gump:123:9:21'));
 });
+test('a list button is named by the box that ends where it starts', () => {
+  const row=(y,id,s)=>[label({x:10,y,w:180,s}),button({x:190,y,id})];
+  const ctx=setup([...row(20,1,'Ban'),...row(41,2,'Decorate')]);
+  for(const i of [1,3]) eq(ctx.run(`__win.nodes[${i}]`).getAttribute('aria-labelledby'),ctx.run(`__win.nodes[${i-1}]`).id);
+  eq(setup([label({x:10,w:100}),button({x:190})]).run('__win.nodes[1].getAttribute("aria-labelledby")'),null);
+});

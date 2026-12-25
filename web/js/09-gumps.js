@@ -154,7 +154,9 @@ function stepWindowFocus(win, from, back) {
   const list = [...all.filter((el) => !closer(el)), ...all.filter(closer)];
   if (!list.length) return;
   const at = list.indexOf(from);
-  list[at < 0 ? (back ? list.length - 1 : 0) : (at + (back ? list.length - 1 : 1)) % list.length].focus();
+  const next = list[at < 0 ? (back ? list.length - 1 : 0) : (at + (back ? list.length - 1 : 1)) % list.length];
+  next.focus();
+  if (next.matches("input") && next.select) next.select();   // as a browser's own Tab does, so typing replaces
 }
 function focusWindow(win) {
   bringToFront(win);
@@ -1680,8 +1682,8 @@ function buildTradeWindow(myCont) {
     + '<div class="tr-grid tr-mine-grid"></div>'
     + '<label class="tr-accept"><input type="checkbox" class="tr-accept-cb"> I accept</label>'
     + '<div class="tr-gold-row">'
-    + '<input class="tr-gold-in tr-gold" type="number" min="0" inputmode="numeric" placeholder="gold" autocomplete="off">'
-    + '<input class="tr-gold-in tr-plat" type="number" min="0" inputmode="numeric" placeholder="plat" autocomplete="off">'
+    + '<input class="tr-gold-in tr-gold" aria-label="Gold to offer" type="number" min="0" inputmode="numeric" placeholder="gold" autocomplete="off">'
+    + '<input class="tr-gold-in tr-plat" aria-label="Platinum to offer" type="number" min="0" inputmode="numeric" placeholder="plat" autocomplete="off">'
     + '</div>'
     + '<div class="tr-balance"></div>'
     + '</div>'
@@ -1705,11 +1707,6 @@ function buildTradeWindow(myCont) {
   cancelBtn.addEventListener("click", () => cancelTrade(myCont));
   el.querySelector(".tr-accept-cb").addEventListener("change", (e) => {
     sendInput("tradeaccept:" + myCont + ":" + (e.target.checked ? "1" : "0"));
-    // A checkbox is an <input>, so isTypingTarget() treats it as a typing target
-    // while it holds focus — EVERY game key (not just letters) would silently
-    // die, and a stray Space would natively re-toggle it. Blur to release focus,
-    // matching how other windows (e.g. closeChat) avoid stealing the keyboard.
-    e.target.blur();
   });
   for (const inp of [win.goldIn, win.platIn]) {
     inp.addEventListener("change", () => sendTradeGold(win));

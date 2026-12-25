@@ -296,6 +296,8 @@ pub(super) fn open_buy_window(world: &mut World, frame: &[u8]) -> PResult<()> {
         entries,
     });
     recorrelate_shop_buy(world);
+    // One vendor window at a time: a sell list left over is not part of this one.
+    world.close_shop_sell();
     Ok(())
 }
 
@@ -428,6 +430,7 @@ pub(super) fn sell_list(world: &mut World, frame: &[u8]) -> PResult<()> {
         });
     }
     world.shop_sell = Some(crate::world::ShopSell { vendor, items });
+    world.close_shop_buy();
     Ok(())
 }
 

@@ -320,7 +320,7 @@ pub(super) fn parse_command(body: &str) -> Option<Action> {
                 resource: resource.parse().ok()?,
             })
         }
-        // buy:<vendor>:<serial>x<amt>,<serial>x<amt>,…  (amount defaults to 1)
+        // buy:<vendor>:<serial>x<amt>,<serial>x<amt>,…  (amount defaults to 1); none = leave the shop
         "buy" => {
             let (vendor, list) = arg.split_once(':')?;
             Some(Action::BuyItems {

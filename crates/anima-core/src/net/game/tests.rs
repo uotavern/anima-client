@@ -2130,7 +2130,9 @@ fn open_buy_window_parses_prices_and_vendor() {
     let len = frame.len() as u16;
     frame[1] = (len >> 8) as u8;
     frame[2] = (len & 0xFF) as u8;
+    w.shop_sell = Some(crate::world::ShopSell::default());
     assert!(apply_packet(&mut w, &frame));
+    assert!(w.shop_sell.is_none(), "an old sell list is dropped");
 
     let sb = w.shop_buy.as_ref().expect("buy window stored");
     assert_eq!(sb.vendor, 0xAABB);
@@ -2167,7 +2169,9 @@ fn sell_list_parses_items() {
     let len = frame.len() as u16;
     frame[1] = (len >> 8) as u8;
     frame[2] = (len & 0xFF) as u8;
+    w.shop_buy = Some(crate::world::ShopBuy::default());
     assert!(apply_packet(&mut w, &frame));
+    assert!(w.shop_buy.is_none(), "an old buy list is dropped");
 
     let ss = w.shop_sell.as_ref().expect("sell list stored");
     assert_eq!(ss.vendor, 0xAABB);

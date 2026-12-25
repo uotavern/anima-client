@@ -510,13 +510,14 @@ pub(super) fn corpse_equip_json(world: &World, look: &Look, corpse: u32, body: u
 }
 
 /// The contents of every open container/corpse/trade window, flattened — the
-/// browser keys each entry by its own `cont` serial.
+/// browser keys each entry by its own `cont` serial. Never cut short: a pack and a
+/// bank pass a few hundred items easily, and whatever was left out would vanish
+/// from its bag. What is out of range is already gone (`World::forget_distant`).
 pub(super) fn container_items_json(world: &World, look: &Look) -> Vec<Value> {
     world
         .items
         .values()
         .filter(|it| it.container.is_some())
-        .take(400)
         .map(|it| {
             let mut v = json!({
                 "serial": it.serial, "cont": it.container,
@@ -529,7 +530,7 @@ pub(super) fn container_items_json(world: &World, look: &Look) -> Vec<Value> {
             });
             // Dye hue for the grid icon (and, via the vendor buy list's pairing to
             // these entries, its shop rows). Omitted when undyed — this array is
-            // rebuilt every poll for up to 400 items.
+            // rebuilt every poll.
             let hue = look.item_hue(it.graphic, it.hue);
             if hue != 0 {
                 v["hue"] = json!(hue);

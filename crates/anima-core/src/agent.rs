@@ -728,8 +728,11 @@ pub enum Action {
     /// (the spell/skill awaiting one is aborted) instead of hanging.
     TargetCancel,
     /// Buy `items` (each `(item serial, amount)`) from a vendor mobile (UO 0x3B).
+    /// With no items this leaves the shop: its lists are dropped locally and nothing
+    /// is sent, as when ClassicUO closes its window.
     BuyItems { vendor: u32, items: Vec<(u32, u16)> },
     /// Sell `items` (each `(item serial, amount)`) to a vendor mobile (UO 0x9F).
+    /// No items leaves the shop, like [`Action::BuyItems`].
     SellItems { vendor: u32, items: Vec<(u32, u16)> },
     /// Answer a server gump/dialog (0xB0/0xDD) with packet 0xB1 GumpResponse.
     /// `button` is the clicked reply button id (0 = close/cancel); `switches` are
