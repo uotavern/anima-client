@@ -24,7 +24,7 @@ pub struct Hues {
 }
 
 /// RGB1555 (the 0x8000 "valid" bit is set for real colors) → RGBA8.
-fn rgb1555(c: u16) -> [u8; 4] {
+pub(crate) fn rgb1555(c: u16) -> [u8; 4] {
     let r = ((c >> 10) & 0x1F) as u8;
     let g = ((c >> 5) & 0x1F) as u8;
     let b = (c & 0x1F) as u8;

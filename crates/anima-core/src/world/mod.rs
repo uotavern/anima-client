@@ -654,12 +654,9 @@ pub struct SpellbookContent {
 /// `Game/UI/Gumps/MapGump.cs`). Keyed by the map item's own serial in
 /// [`World::map_gumps`].
 ///
-/// `gump_art` is a constant `0x139D` at every real ServUO call site (the
-/// blank aged-parchment map background — ClassicUO's `MapGump` only ever
-/// uses this id for a small decorative corner icon and instead renders a
-/// custom terrain-snippet texture for the real background, but we don't have
-/// that asset pipeline; the renderer stretches the plain `0x139D` gump art to
-/// `width`×`height` instead, which needs no further pin rescale — see below).
+/// `gump_art` is a constant `0x139D` at every real ServUO call site: the compass
+/// ClassicUO's `MapGump` puts in the corner. The map itself is not on the wire;
+/// the renderer draws it from the client files (`anima_assets::item_map`).
 /// `facet` mirrors [`World::map_index`]'s encoding (0=Felucca, 1=Trammel,
 /// 2=Ilshenar, 3=Malas, 4=Tokuno, 5=TerMur); a legacy 0x90 carries no facet at
 /// all, so it defaults to 0 (Felucca) for one.
@@ -674,8 +671,7 @@ pub struct SpellbookContent {
 /// client-side rescale — so a renderer draws each pin straight onto the
 /// `width`×`height` art, no math needed (only rescale if you choose to
 /// display the background at something OTHER than its native `width`×
-/// `height`, e.g. stretching gump art `0x139D` to fill that same box already
-/// accounts for it).
+/// `height`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MapView {
     /// Monotonic tag bumped every 0x90/0xF5 for ANY map serial (shared ring

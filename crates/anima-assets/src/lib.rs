@@ -47,7 +47,7 @@ pub use hues::{apply_hue, apply_hue_channel, Hues};
 pub use lights::Lights;
 pub use map::{LandTile, MapData, StaticTile, ZReason, MAP_HEIGHT, MAP_WIDTH};
 pub use mapdif::{MapDiffs, MapPatchCounts};
-pub use multimap::MultiMap;
+pub use multimap::{item_map, MultiMap};
 pub use multis::{MultiComponent, Multis};
 pub use profession::{Profession, Professions};
 pub use radarcol::RadarCol;

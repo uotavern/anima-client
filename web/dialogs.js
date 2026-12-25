@@ -261,6 +261,39 @@ function syncDialogs(scene) {
 // `cascade` staggers successive windows of the same family so they don't stack
 // exactly on top of each other; pass the family's own counter object. `pos`
 // overrides it outright (a remembered per-kind position, say).
+// Ask in a window of our own. The browser's prompt and confirm stop the page, and
+// with it the game, until they are answered. Resolves to the text typed, or true
+// when no `value` was given to edit; null when the player backs out.
+let askWin = null;
+function askPlayer(question, { value, ok = "OK" } = {}) {
+  if (askWin) askWin._answer(null);
+  const typed = value !== undefined;
+  return new Promise((resolve) => {
+    const answer = (result) => {
+      if (askWin !== el) return;
+      askWin = null; el.remove(); resolve(result);
+    };
+    const { el, body } = makeWindowFrame({ cls: "ask-win", title: typed ? "Enter" : "Confirm", onClose: () => answer(null) });
+    askWin = el; el._answer = answer;
+    body.innerHTML = '<div class="ask-text"></div>' + (typed ? '<input type="text" class="prompt-input" maxlength="128">' : "")
+      + '<div class="prompt-actions"><button type="button" class="dlg-btn ask-ok"></button>'
+      + '<button type="button" class="dlg-btn ask-cancel">Cancel</button></div>';
+    const input = el.querySelector(".prompt-input"), okBtn = el.querySelector(".ask-ok");
+    el.querySelector(".ask-text").textContent = question;
+    okBtn.textContent = ok;
+    const accept = () => answer(typed ? input.value : true);
+    okBtn.addEventListener("click", accept);
+    el.querySelector(".ask-cancel").addEventListener("click", () => answer(null));
+    el.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
+      if (e.code === "Escape") { e.preventDefault(); e.stopPropagation(); answer(null); }
+      else if (typed && (e.code === "Enter" || e.code === "NumpadEnter") && e.target === input) { e.preventDefault(); e.stopPropagation(); accept(); }
+      else if (e.target === input) e.stopPropagation();   // typing is not playing
+    });
+    if (input) { input.value = value; input.focus(); input.select?.(); } else okBtn.focus();
+  });
+}
+
 // ---- window geometry: remembered, resizable, kept on screen ----
 //
 // Keyed by the window's CLASS, not by the serial it happens to be showing. A

@@ -54,8 +54,9 @@ test('disconnected or stale design session cannot submit housing commands',async
 test('failed command retains design and reports recovery without automatic retry',async()=>{
  const c=setup();c.setFetch(()=>({ok:false,status:409}));await c.run('hdesignSend("backup","Backup")');ok(win(c));eq(c.run('hdesignBusy'),false);includes(win(c).status.textContent,'Resync before trying');
 });
-test('commit and clear cancellation never send commands',()=>{
- const c=setup();c.answer.confirm=false;win(c).el.querySelector('[data-cmd="clear"]').click();eq(c.sent.length,0);
+test('commit goes to the server; clear asks first and a refusal sends nothing',async()=>{
+ const c=setup(),ask=async(b)=>{win(c).el.querySelector('[data-cmd="clear"]').click();c.document.querySelector(b).click();await c.flush(3);};
+ await ask('.ask-cancel');eq(c.sent.length,0);
  win(c).el.querySelector('[data-cmd="commit"]').click();eq(c.sent.length,1,"the server asks about a commit itself");
 });
 test('catalog failure shows retry and recovers without closing editor',async()=>{

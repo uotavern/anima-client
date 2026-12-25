@@ -797,9 +797,9 @@ registerDialog({
 // second click while a request is already in flight, then fire the same 0xD1
 // "logout" input command. refreshLogoutAck() below undoes the pending state
 // if the server refuses it.
-function requestLogout() {
+async function requestLogout() {
   if (logoutPending) return;
-  if (!window.confirm("Log out of this character?")) return;
+  if (!await askPlayer("Log out of this character?", { ok: "Log out" }) || logoutPending) return;
   logoutPending = true;
   setLogoutButtonsPending(true);
   sendInput("logout");

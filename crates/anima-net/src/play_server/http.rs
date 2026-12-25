@@ -676,6 +676,13 @@ pub(super) fn handle_request(ctx: Ctx) {
         r.add_header(ctype("application/json"));
         r.add_header(Header::from_bytes(&b"Cache-Control"[..], &b"max-age=3600"[..]).unwrap());
         let _ = req.respond(r);
+    } else if url == "/itemmap.png" {
+        match facet_maps.item_map(&raw_url) {
+            Some(png) => respond_png(req, png),
+            None => {
+                let _ = req.respond(Response::from_string("no such map").with_status_code(404));
+            }
+        }
     } else if url == "/multimap.png" {
         match multimap.as_ref() {
             Some(b) => respond_png(req, b.to_vec()),

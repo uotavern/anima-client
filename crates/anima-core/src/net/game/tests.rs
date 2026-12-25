@@ -2258,6 +2258,22 @@ fn open_book_header_parsed() {
 }
 
 #[test]
+fn a_new_style_book_says_in_its_second_flag_whether_it_can_be_written() {
+    for writable in [0, 1] {
+        let mut w = World::new();
+        let mut p = PacketWriter::new();
+        p.u8(0xD4).u16(0).u32(0x55).u8(1).u8(writable).u16(2);
+        p.u16(5).bytes(b"Tome\0").u16(5).bytes(b"Sage\0");
+        let mut frame = p.into_vec();
+        frame[2] = frame.len() as u8;
+        assert!(apply_packet(&mut w, &frame));
+        let b = w.book.unwrap();
+        assert_eq!(b.writable, writable == 1);
+        assert_eq!((b.title.as_str(), b.page_count), ("Tome", 2));
+    }
+}
+
+#[test]
 fn book_data_fills_pages() {
     let mut w = World::new();
     // Open a 2-page book first (so book_data has somewhere to write).

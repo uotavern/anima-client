@@ -1,6 +1,6 @@
 //! World-map images for the facets other than Felucca, drawn when first asked for.
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -30,6 +30,10 @@ impl FacetMaps {
             data_dir,
             maps: Arc::default(),
         }
+    }
+
+    pub(super) fn item_map(&self, raw_url: &str) -> Option<Vec<u8>> {
+        item_map_png(&self.data_dir, raw_url)
     }
 
     /// Each facet is drawn at most once, on its own thread and `MapData`, so a
@@ -68,6 +72,23 @@ pub(super) fn requested_facet(raw_url: &str) -> u8 {
         })
         .and_then(|value| value.parse().ok())
         .unwrap_or(0)
+}
+
+/// `/itemmap.png?facet=&x1=&y1=&x2=&y2=&w=&h=`: the picture on a map item.
+pub(super) fn item_map_png(data_dir: &Path, raw_url: &str) -> Option<Vec<u8>> {
+    let (_, query) = raw_url.split_once('?')?;
+    let get = |name: &str| -> Option<u32> {
+        query
+            .split('&')
+            .filter_map(|pair| pair.split_once('='))
+            .find(|(key, _)| *key == name)
+            .and_then(|(_, value)| value.parse::<u16>().ok())
+            .map(u32::from)
+    };
+    let size = |name| get(name).filter(|n| (1..=1024).contains(n));
+    let bounds = (get("x1")?, get("y1")?, get("x2")?, get("y2")?);
+    let facet = get("facet")?.try_into().ok()?;
+    Some(anima_assets::item_map(data_dir, facet, bounds, size("w")?, size("h")?)?.to_png())
 }
 
 #[cfg(test)]
