@@ -275,6 +275,7 @@ function ingestBoatMoves(s) {
     const seq = Number(movement.seq) || 0;
     if (!seq || seq <= lastBoatMoveSeq) continue;
     lastBoatMoveSeq = seq;
+    if (!settings.smoothBoats) continue;
     const duration = boatMoveDuration(movement.speed);
     for (const entity of movement.entities || []) {
       if (!entity.from || !entity.to) continue;

@@ -354,6 +354,7 @@ const SETTINGS_DEFAULTS = {
   invitePopup: true,           // PartyInviteGump
   oldBandage: false,           // BandageSelfOld
   staminaCheck: false,         // !IgnoreStaminaCheck
+  smoothBoats: true,           // UseSmoothBoatMovement
   huePartyAura: 0,             // PartyAuraHue
   chatKeys: false,             // ActivateChatAdditionalButtons
   chatStays: false,            // ActivateChatShiftEnterSupport
@@ -468,6 +469,7 @@ const OPTIONS = [
   { key: "objectFading", kind: "checkbox", cat: "video", label: "Fade objects in and out" },
   { key: "seeThrough", kind: "checkbox", cat: "video", label: "See through what hides you" },
   { key: "targetFrame", kind: "checkbox", cat: "video", label: "Frame the current target", onChange: () => markDirty() },
+  { key: "smoothBoats", kind: "checkbox", cat: "video", label: "Glide boats between tiles", onChange: () => { if (!settings.smoothBoats) boatGlides.clear(); } },
   { key: "smoothPicture", kind: "checkbox", cat: "video", label: "Smooth picture", onChange: () => applyLook() },
   { key: "maxFps", kind: "select", cat: "video", label: "Frames per second", opts: [["15", "15"], ["30", "30"], ["45", "45"], ["60", "60"], ["120", "120"]] },
   { key: "slowIdle", kind: "checkbox", cat: "video", label: "Draw less while inactive" },
@@ -615,6 +617,7 @@ const OPTIONS = [
   { kind: "button", cat: "windows", label: "Racial abilities", cls: "opt-racialbook" },
   { kind: "button", cat: "windows", label: "Network", cls: "opt-netstats" },
   { kind: "button", cat: "windows", label: "Inspector", cls: "opt-inspector" },
+  { kind: "button", cat: "windows", label: "About", cls: "opt-about" },
 ];
 preferenceStorage.json(SETTINGS_KEY, value => {
   if (!prefObject(value)) return null;

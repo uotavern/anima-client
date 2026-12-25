@@ -113,8 +113,14 @@ fn main() {
             std::thread::spawn(move || setup::initialize(app_handle));
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            // Quitting from the menu (Cmd+Q) never asks the window to close.
+            if let tauri::RunEvent::Exit = event {
+                window::remember_open(app);
+            }
+        });
 }
 
 fn launch(app_handle: AppHandle, data_dir: PathBuf) {

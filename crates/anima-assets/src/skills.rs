@@ -19,6 +19,14 @@ pub struct SkillInfo {
 #[derive(Debug, Clone, Default)]
 pub struct Skills {
     pub entries: Vec<SkillInfo>,
+    /// `skillgrp.mul`: group names, and the group of each skill by id.
+    pub groups: SkillGroups,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SkillGroups {
+    pub names: Vec<String>,
+    pub of: Vec<u32>,
 }
 
 impl Skills {
@@ -30,6 +38,11 @@ impl Skills {
             File::open(dir.join("skills.mul")).or_else(|_| File::open(dir.join("Skills.mul")))?;
         Ok(Skills {
             entries: parse_skills(&idx, &mut mul),
+            // Optional: without it the renderer has its own default groups.
+            groups: std::fs::read(dir.join("skillgrp.mul"))
+                .ok()
+                .and_then(|bytes| parse_skill_groups(&bytes))
+                .unwrap_or_default(),
         })
     }
 
@@ -44,15 +57,54 @@ impl Skills {
             if i > 0 {
                 out.push(',');
             }
-            let name = s.name.replace('\\', "\\\\").replace('"', "\\\"");
+            let quoted = |text: &str| text.replace('\\', "\\\\").replace('"', "\\\"");
             out.push_str(&format!(
-                "{{\"id\":{},\"name\":\"{}\",\"use\":{}}}",
-                s.id, name, s.has_action
+                "{{\"id\":{},\"name\":\"{}\",\"use\":{}",
+                s.id,
+                quoted(&s.name),
+                s.has_action
             ));
+            let group = self.groups.of.get(s.id as usize);
+            if let Some((at, name)) =
+                group.and_then(|&at| Some((at, self.groups.names.get(at as usize)?)))
+            {
+                out.push_str(&format!(",\"gi\":{at},\"group\":\"{}\"", quoted(name)));
+            }
+            out.push('}');
         }
         out.push(']');
         out
     }
+}
+
+/// ClassicUO `SkillsGroupManager.LoadMULFile`: a count (preceded by -1 when names
+/// are UTF-16), `count - 1` names of 17 characters, then each skill's group.
+/// Group 0 is not named in the file; it is always "Miscellaneous".
+pub fn parse_skill_groups(bytes: &[u8]) -> Option<SkillGroups> {
+    let int = |at: usize| Some(i32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    let wide = int(0)? == -1;
+    let (start, unit) = if wide { (8, 2) } else { (4, 1) };
+    let count = usize::try_from(int(start - 4)?)
+        .ok()
+        .filter(|n| (1..=64).contains(n))?;
+    let size = 17 * unit;
+    let mut names = vec!["Miscellaneous".to_string()];
+    for i in 0..count - 1 {
+        let raw = bytes.get(start + i * size..start + (i + 1) * size)?;
+        let name: String = raw
+            .chunks(unit)
+            .map(|c| u16::from_le_bytes([c[0], c.get(1).copied().unwrap_or(0)]))
+            .take_while(|&c| c != 0)
+            .map(|c| char::from_u32(c.into()).unwrap_or('?'))
+            .filter(|c| !c.is_control())
+            .collect();
+        names.push(name);
+    }
+    let of = bytes[start + (count - 1) * size..]
+        .chunks_exact(4)
+        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+    Some(SkillGroups { names, of })
 }
 
 fn parse_skills(idx: &[u8], mul: &mut File) -> Vec<SkillInfo> {
@@ -158,9 +210,41 @@ mod tests {
         assert_eq!(entries[1].id, 1);
         assert_eq!(entries[1].name, "Anatomy");
         assert!(entries[1].has_action);
-        let json = Skills { entries }.to_json();
+        let json = Skills {
+            entries,
+            groups: SkillGroups {
+                names: vec!["Miscellaneous".into(), "Combat".into()],
+                of: vec![1],
+            },
+        }
+        .to_json();
+        assert!(json.contains("\"use\":false,\"gi\":1,\"group\":\"Combat\"}"));
         assert!(json.contains("\"name\":\"Alchemy\""));
         assert!(json.contains("\"use\":true"));
+    }
+
+    #[test]
+    fn skill_groups_read_both_name_widths_and_refuse_short_files() {
+        for wide in [false, true] {
+            let mut file = Vec::new();
+            if wide {
+                file.extend_from_slice(&(-1i32).to_le_bytes());
+            }
+            file.extend_from_slice(&2i32.to_le_bytes());
+            for i in 0..17 {
+                file.push(*b"Combat".get(i).unwrap_or(&0));
+                if wide {
+                    file.push(0);
+                }
+            }
+            for group in [1u32, 0, 1] {
+                file.extend_from_slice(&group.to_le_bytes());
+            }
+            let groups = parse_skill_groups(&file).unwrap();
+            assert_eq!(groups.names, ["Miscellaneous", "Combat"]);
+            assert_eq!(groups.of, [1, 0, 1]);
+            assert_eq!(parse_skill_groups(&file[..12]), None);
+        }
     }
 
     #[test]

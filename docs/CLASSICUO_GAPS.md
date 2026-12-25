@@ -2499,12 +2499,13 @@ The options first set aside as "other looks" or "the browser's job", in
 **Closed:**
 - Fonts for windows, tooltips and overhead text; clear chat bar; menu bar that
   folds; short status window; status window or own health bar, not both.
-- Skill groups with ClassicUO's defaults: fold, rename, add, delete, and
+- Skill groups from `skillgrp.mul`, or ClassicUO's defaults without it: fold, rename, add, delete, and
   right-click a skill to move it.
 - Frames per second, a slower rate while inactive, full screen, smooth picture.
 - Minimize and restore macros.
 - World map: every facet, marker files (`.csv`, `.usr`, UOAM `.map`, Ultima Mapper
   `.xml`), `.zones.json` files, houses and boats seen this session.
+- Boats that jump instead of gliding; an About window.
 - Party invitations as a message only; bandages through the target cursor;
   stopping at people while tired on Felucca (`!IgnoreStaminaCheck`).
 - Desktop app, "Game window" menu: full screen, no border, locked size. Size and
@@ -2515,17 +2516,22 @@ The options first set aside as "other looks" or "the browser's job", in
 - The world map drew Felucca wherever the player was. It now follows the facet.
 - "Each in its own place" never remembered a container: the saved-value check
   refused every serial above 65535.
+- Things left out of range stayed in the world for the whole session. The server
+  sends no delete for them; `World::forget_distant` now drops them, as
+  ClassicUO's `World.Update` does.
+- Stopping at people while tired did nothing at first: it was in the standing
+  height, whose failure falls back to the server's hint. It is in `canWalk` now.
+- The desktop window saved the full-screen size as its ordinary size, and saved
+  nothing when quit from the menu.
 
 **Differences to know about:**
 - Smooth picture is the browser's own filter, not the xBR shader.
 - Marker icons are not drawn; each marker is a dot in its color.
 - Markers made before this pass have no facet and show on every one.
-- Default skill groups are ClassicUO's built-in ones; `skillgrp.mul` is not read.
 
 **Not done, and why:**
 - Click-to-walk (`EnablePathfind`, `UseShiftToPathfind`): removed here on request.
 - `EnableCaveBorder`, `EnableStatReport`, `EnableSkillReport`, `ToggleCaveTiles`,
-  `UseKrEquipUnequipPacket`: ClassicUO stores them but nothing reads them.
-- The credits window: it lists ClassicUO's own authors.
-- Turning off `UseSmoothBoatMovement` or `SmoothMovements`: both are always on.
+  `UseKrEquipUnequipPacket`, `SmoothMovements`: ClassicUO stores them but nothing
+  reads them, so there is no behavior to copy.
 - Razor macros: they drive a separate program that this client does not host.

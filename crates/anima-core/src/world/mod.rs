@@ -1259,6 +1259,8 @@ pub struct World {
     /// valid range, so [`World::new`] overrides it to [`DEFAULT_CLIENT_VIEW_RANGE`]
     /// (18, UO's stock range) after construction.
     pub client_view_range: u8,
+    /// Where [`World::forget_distant`] last looked from.
+    distant_checked_at: Option<(u16, u16, u8)>,
     /// The current in-game clock (0x5B SetTime), if the server has sent one.
     /// See [`GameTime`].
     pub game_time: Option<GameTime>,
@@ -1664,6 +1666,9 @@ const MAX_HUE_PICKERS: usize = 512;
 /// UO's stock client view range (tiles), sent as the default before any 0xC8
 /// ClientViewRange packet arrives. See [`World::client_view_range`].
 const DEFAULT_CLIENT_VIEW_RANGE: u8 = 18;
+/// How much farther than anything else a multi is kept. Its position is its
+/// center, and ServUO announces one from up to 39 tiles away.
+const MULTI_EXTRA_RANGE: u8 = 24;
 
 impl Item {
     /// ServUO's `0x20`: the item is `Movable`, **or** locked down/secured
@@ -2722,6 +2727,63 @@ impl World {
             self.popup = None;
         }
         was_mobile
+    }
+
+    /// Drop what the player has moved out of range of, with everything it wears
+    /// or holds. The server sends no 0x1D for this: it expects the client to
+    /// forget (ClassicUO `World.Update`), and announces each thing again when it
+    /// is back in range. Does nothing until the player or the range changes.
+    pub fn forget_distant(&mut self) {
+        let Some(player) = self.player.map(|s| s.0) else {
+            return;
+        };
+        let Some(here) = self.mobiles.get(&player).map(|m| m.pos) else {
+            return;
+        };
+        // Never less than the stock range: a server that ignores a smaller
+        // request would not announce the things in between again.
+        let range = self.client_view_range.max(DEFAULT_CLIENT_VIEW_RANGE);
+        let at = Some((here.x, here.y, range));
+        if self.distant_checked_at == at {
+            return;
+        }
+        self.distant_checked_at = at;
+        // (0, 0) is something we know of but were never told the place of, such
+        // as a party member whose status came from out of view.
+        let far = |pos: &Position, range: u8| {
+            (pos.x, pos.y) != (0, 0)
+                && pos.x.abs_diff(here.x).max(pos.y.abs_diff(here.y)) > u16::from(range)
+        };
+        let mut gone: HashSet<u32> = self
+            .mobiles
+            .iter()
+            .filter(|(&serial, m)| serial != player && far(&m.pos, range))
+            .map(|(&serial, _)| serial)
+            .collect();
+        gone.extend(self.items.iter().filter_map(|(&serial, item)| {
+            let extra = if item.is_multi { MULTI_EXTRA_RANGE } else { 0 };
+            (item.container.is_none() && far(&item.pos, range.saturating_add(extra)))
+                .then_some(serial)
+        }));
+        let mut last = 0;
+        while gone.len() > last {
+            last = gone.len();
+            let held: Vec<u32> = self
+                .items
+                .iter()
+                .filter(|(_, item)| item.container.is_some_and(|c| gone.contains(&c)))
+                .map(|(&serial, _)| serial)
+                .collect();
+            gone.extend(held);
+        }
+        for serial in gone {
+            // A marker for our own corpse is there to be followed from afar.
+            let waypoint = self.waypoints.get(&serial).cloned();
+            self.remove(serial);
+            if let Some(waypoint) = waypoint {
+                self.waypoints.insert(serial, waypoint);
+            }
+        }
     }
 
     /// Whether `serial`'s container chain (item → the container item holding it

@@ -46,33 +46,26 @@ pub fn on_menu(app: &AppHandle, id: &str) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
+    let checks = app.state::<Checks>();
+    // The window reports its old state for a moment after each change, so mark
+    // what was asked for. The shape is saved on closing or quitting.
     let result = match id {
         FULL_SCREEN => window
             .is_fullscreen()
             .and_then(|on| window.set_fullscreen(!on)),
-        BORDERLESS => window
-            .is_decorated()
-            .and_then(|on| window.set_decorations(!on)),
-        LOCKED => window
-            .is_resizable()
-            .and_then(|on| window.set_resizable(!on)),
+        BORDERLESS => window.is_decorated().and_then(|border| {
+            window.set_decorations(!border)?;
+            checks.borderless.set_checked(border)
+        }),
+        LOCKED => window.is_resizable().and_then(|free| {
+            window.set_resizable(!free)?;
+            checks.locked.set_checked(free)
+        }),
         _ => return,
     };
     if let Err(error) = result {
         eprintln!("anima-desktop: window option failed: {error}");
     }
-    show_checks(app, &window);
-    remember(app, &window);
-}
-
-fn show_checks(app: &AppHandle, window: &WebviewWindow) {
-    let checks = app.state::<Checks>();
-    let _ = checks
-        .borderless
-        .set_checked(!window.is_decorated().unwrap_or(true));
-    let _ = checks
-        .locked
-        .set_checked(!window.is_resizable().unwrap_or(true));
 }
 
 /// Finish a new game window: its old place, and saving the next one on close.
@@ -92,7 +85,9 @@ pub fn restore(app: &AppHandle, window: &WebviewWindow, shape: WindowShape) {
             let _ = window.set_position(LogicalPosition::new(x, y));
         }
     }
-    show_checks(app, window);
+    let checks = app.state::<Checks>();
+    let _ = checks.borderless.set_checked(shape.borderless);
+    let _ = checks.locked.set_checked(shape.locked);
     let (app, target) = (app.clone(), window.clone());
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::CloseRequested { .. }) {
@@ -109,9 +104,19 @@ fn on_monitor(place: (f64, f64), at: (f64, f64), size: (f64, f64)) -> bool {
         && place.1 <= at.1 + size.1 - 60.0
 }
 
+/// Save the game window's shape if there still is one.
+pub fn remember_open(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        remember(app, &window);
+    }
+}
+
 fn remember(app: &AppHandle, window: &WebviewWindow) {
+    let Ok(decorated) = window.is_decorated() else {
+        return; // already gone: keep what was saved
+    };
     let mut shape = remembered(app);
-    shape.borderless = !window.is_decorated().unwrap_or(true);
+    shape.borderless = !decorated;
     shape.locked = !window.is_resizable().unwrap_or(true);
     shape.maximized = window.is_maximized().unwrap_or(false);
     let covers = shape.maximized

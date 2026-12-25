@@ -104,11 +104,26 @@ function bandageByCursor(bandage, target) {
   }, 50);
 }
 
+// ---- about (CreditsGump) --------------------------------------------------
+let aboutWin = null;
+function toggleAbout() {
+  if (aboutWin) { aboutWin.remove(); aboutWin = null; return; }
+  const { el, body } = makeWindowFrame({ cls: "about-win", title: "ABOUT", pos: { left: 260, top: 120 }, onClose: toggleAbout });
+  for (const line of [
+    "Anima, an open-source Ultima Online client. MIT or Apache-2.0.",
+    "Its behavior follows ClassicUO, by Karasho' and contributors (github.com/ClassicUO/ClassicUO).",
+    "No game files are included; they come from your own copy of the game.",
+    "Ultima Online is a trademark of Electronic Arts Inc. Anima is not affiliated with it.",
+  ]) { const p = document.createElement("p"); p.textContent = line; body.appendChild(p); }
+  aboutWin = el;
+}
+
 // !IgnoreStaminaCheck: on Felucca nobody pushes past anyone while tired.
 function peopleInTheWay(x, y) {
   const p = scene && scene.player;
   if (!settings.staminaCheck || !p || (scene.facet | 0) !== 0 || isGhostBody(p.body) || (p.stam | 0) >= (p.stamMax | 0)) return [];
-  return (scene.mobiles || []).filter((m) => (m.x | 0) === x && (m.y | 0) === y && !(typeof m.dead === "boolean" ? m.dead : isGhostBody(m.body)));
+  const z = pred ? pred.z : p.z | 0; // someone a floor up or down is not in the way
+  return (scene.mobiles || []).filter((m) => (m.x | 0) === x && (m.y | 0) === y && Math.abs((m.z | 0) - z) < 16 && !(typeof m.dead === "boolean" ? m.dead : isGhostBody(m.body)));
 }
 
 // ---- skill groups (StandardSkillsGump, SkillsGroupManager) ----------------
@@ -128,10 +143,26 @@ function cleanSkillGroups(v) {
   return v.map((g) => ({ name: g.name, ids: g.ids, ...(g.shut === true ? { shut: true } : {}) }));
 }
 preferenceStorage.json(SKILL_GROUPS_KEY, cleanSkillGroups);
-let skillGroups = defaultSkillGroups();
-try { skillGroups = cleanSkillGroups(JSON.parse(preferenceStorage.getItem(SKILL_GROUPS_KEY) || "null")) || skillGroups; } catch (e) {}
+let skillGroups = defaultSkillGroups(), skillGroupsKept = false;
+try {
+  const kept = cleanSkillGroups(JSON.parse(preferenceStorage.getItem(SKILL_GROUPS_KEY) || "null"));
+  if (kept) { skillGroups = kept; skillGroupsKept = true; }
+} catch (e) {}
+// The client files' own groups (skillgrp.mul), until the player changes any.
+function useFileSkillGroups(skills) {
+  if (skillGroupsKept || !skills.some((s) => s.group)) return;
+  const groups = [];
+  for (const s of skills) {
+    if (!prefInteger(s.gi, 0, 63) || !prefInteger(s.id, 0, 255)) continue;
+    (groups[s.gi] ||= { name: String(s.group).slice(0, 64), ids: [] }).ids.push(s.id);
+  }
+  skillGroups = groups.filter(Boolean);
+  const win = document.getElementById("skills"); if (win) win._sig = null;
+  refreshSkills();
+}
 function changeSkillGroups(change) {
   change();
+  skillGroupsKept = true;
   try { preferenceStorage.setItem(SKILL_GROUPS_KEY, JSON.stringify(skillGroups)); } catch (e) {}
   const win = document.getElementById("skills"); if (win) win._sig = null;
   refreshSkills();

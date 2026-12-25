@@ -85,6 +85,11 @@ test("while tired on Felucca, only the living stand in the way", () => {
   ctx.run("settings.staminaCheck = true");
   eq(at(1501), 1);
   eq(at(1502), 0, "a ghost");
+  ctx.run("tileWalkable = () => true");
+  eq(ctx.run("canWalk(1500, 1600, 2)"), null, "the step itself is refused");
+  eq(ctx.run("canWalk(1501, 1600, 2).x"), 1502);
+  ctx.run("scene.mobiles[0].z = 20"); eq(at(1501), 0, "a floor up");
+  ctx.run("scene.mobiles[0].z = 3");
   ctx.run("scene.player.stam = 20"); eq(at(1501), 0, "rested");
   ctx.run("scene.player.stam = 5; scene.facet = 1"); eq(at(1501), 0, "Trammel");
 });
@@ -112,4 +117,23 @@ test("a container's own place is kept for real item serials", () => {
   ctx.set("__p", JSON.stringify(place));
   ctx.run("preferenceStorage.setItem(BAGPOS_KEY, __p)");
   deepEq(JSON.parse(ctx.run("preferenceStorage.getItem(BAGPOS_KEY)")), place);
+});
+
+test("the client files' skill groups are used until the player changes one", () => {
+  const ctx = exCtx();
+  const file = (name) => ctx.run(`useFileSkillGroups([{ id: 0, gi: 2, group: "${name}" }, { id: 1, gi: 0, group: "Miscellaneous" }, { id: 2 }])`);
+  file("Trade");
+  deepEq(JSON.parse(ctx.run("JSON.stringify(skillGroups)")), [{ name: "Miscellaneous", ids: [1] }, { name: "Trade", ids: [0] }]);
+  ctx.run("moveSkill(1, skillGroups[1])");
+  file("Other");
+  eq(ctx.run("skillGroups[1].name"), "Trade");
+});
+
+test("boats jump when gliding is off", () => {
+  const ctx = exCtx();
+  const move = (seq) => `ingestBoatMoves({ boatMoves: [{ seq: ${seq}, speed: 3, entities: [{ serial: 7, from: { x: 1, y: 1, z: 0 }, to: { x: 2, y: 1, z: 0 } }] }] })`;
+  ctx.run("settings.smoothBoats = false; lastBoatMoveSeq = 0;" + move(1));
+  eq(ctx.run("boatGlides.size"), 0);
+  ctx.run("settings.smoothBoats = true;" + move(2));
+  eq(ctx.run("boatGlides.size"), 1);
 });

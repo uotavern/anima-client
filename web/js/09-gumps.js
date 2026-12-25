@@ -878,6 +878,7 @@ async function loadSkillInfo() {
     skillInfo = new Map(arr.map((s) => [s.id | 0, s]));
     USABLE_SKILLS.clear();
     for (const s of arr) if (s.use) USABLE_SKILLS.add(s.id | 0);
+    useFileSkillGroups(arr);
   } catch (e) { /* keep the hardcoded table */ }
 }
 loadSkillInfo();

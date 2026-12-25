@@ -3326,6 +3326,47 @@ fn map_change_purges_old_facet_but_keeps_player_and_holdings() {
 }
 
 #[test]
+fn moving_away_forgets_what_is_out_of_range_and_all_it_holds() {
+    let mut w = World::new();
+    w.player = Some(crate::types::Serial(1));
+    w.mobile_mut(1).pos.x = 1000;
+    w.mobile_mut(1).pos.y = 1000;
+    for (serial, x) in [(2, 1018), (3, 1019), (4, 0)] {
+        let m = w.mobile_mut(serial);
+        (m.pos.x, m.pos.y) = (x, if x == 0 { 0 } else { 1000 });
+    }
+    for (serial, x, multi) in [(20, 1019, false), (21, 1040, true), (22, 1043, true)] {
+        let item = w.item_mut(serial);
+        (item.pos.x, item.pos.y, item.is_multi) = (x, 1000, multi);
+    }
+    w.item_mut(30).container = Some(20); // in the far chest
+    w.item_mut(31).container = Some(30); // in a bag in it
+    w.item_mut(32).container = Some(3); // worn by the far mobile
+    w.item_mut(33).container = Some(1); // our own backpack
+    w.item_mut(34).container = Some(33);
+
+    let season = [0xBC, 0, 0]; // any packet does
+    apply_packet(&mut w, &season);
+    let sorted = |mut v: Vec<u32>| {
+        v.sort_unstable();
+        v
+    };
+    assert_eq!(sorted(w.mobiles.keys().copied().collect()), [1, 2, 4]);
+    assert_eq!(sorted(w.items.keys().copied().collect()), [21, 33, 34]);
+
+    // Announced from just past our range while we stand still: kept.
+    w.mobile_mut(5).pos.x = 1019;
+    w.mobile_mut(5).pos.y = 1000;
+    apply_packet(&mut w, &season);
+    assert!(w.mobiles.contains_key(&5));
+    // A smaller range than the server's own never drops what it won't resend.
+    w.client_view_range = 5;
+    w.mobile_mut(1).pos.x = 1001;
+    apply_packet(&mut w, &season);
+    assert!(w.mobiles.contains_key(&2) && w.mobiles.contains_key(&5));
+}
+
+#[test]
 fn map_change_same_facet_is_a_noop() {
     let mut w = World::new();
     let player = 0x1000_0001;

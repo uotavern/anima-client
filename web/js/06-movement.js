@@ -215,7 +215,6 @@ function createItemList(x, y) {
       if (obj) list.push(obj);
     }
   }
-  for (const m of peopleInTheWay(x, y)) list.push({ flags: POF_IMPASS, z: m.z | 0, avgZ: (m.z | 0) + 16, height: 16, landStretched: false });
   return list;
 }
 
@@ -351,19 +350,20 @@ function tryAutoOpenDoor(x, y) {
 // first open flanking cardinal — so you slide along a wall. A cardinal just fails.
 function canWalk(x, y, dir) {
   let nx = x + DIR_DELTA[dir][0], ny = y + DIR_DELTA[dir][1], ndir = dir;
-  let passed = tileWalkable(nx, ny);
+  const open = (tx, ty) => tileWalkable(tx, ty) && !peopleInTheWay(tx, ty).length;
+  let passed = open(nx, ny);
   const destX = nx, destY = ny; // tile actually being asked for — the only one eligible to auto-open
   if (dir % 2 === 1) {
     if (passed) {
       for (const off of [1, -1]) {
         const cd = (dir + off + 8) % 8;
-        if (!tileWalkable(x + DIR_DELTA[cd][0], y + DIR_DELTA[cd][1])) { passed = false; break; }
+        if (!open(x + DIR_DELTA[cd][0], y + DIR_DELTA[cd][1])) { passed = false; break; }
       }
     }
     if (!passed) {
       for (const off of [1, -1]) {
         const cd = (dir + off + 8) % 8;
-        if (tileWalkable(x + DIR_DELTA[cd][0], y + DIR_DELTA[cd][1])) {
+        if (open(x + DIR_DELTA[cd][0], y + DIR_DELTA[cd][1])) {
           ndir = cd; nx = x + DIR_DELTA[cd][0]; ny = y + DIR_DELTA[cd][1]; passed = true; break;
         }
       }
