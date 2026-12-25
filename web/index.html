@@ -395,6 +395,8 @@
       }
       .gump-close { cursor: pointer; color: #b6bcc6; font-size: 16px; line-height: 1; padding: 0 4px; border-radius: 4px; }
       .gump-close:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+      .gump-win:focus-visible, #worldmap:focus-visible, .gump-win :is(button, summary, [data-key-control]):focus-visible,
+      #worldmap :is(button, [data-key-control]):focus-visible { outline: 2px solid #8ab4f8; outline-offset: 1px; }
       .gump-body { padding: 10px; }
       /* ---- generic server gump/dialog (0xB0/0xDD) windows ---- */
       .dialog-win .gump-body { padding: 0; }
@@ -1687,7 +1689,7 @@
       <div id="status">connecting…</div>
       <div id="diag" class="legend" style="margin-top:6px; color:#6b7280"></div>
       <div class="legend" style="margin-top:10px">
-        <b>controls:</b> WASD/arrows move · Q/E/Z/C diagonals · Alt+click = follow · Enter chat · M map · P doll · I bag · K spells · L skills · O macros · G all-names · R guard-zone lines · J journal · N <button id="mutebtn" type="button" style="cursor:pointer">sound</button> · <button id="optbtn" type="button" style="cursor:pointer">⚙ options</button> · <button id="logoutbtn" type="button" style="cursor:pointer">⎋ log out</button>
+        <b>controls:</b> WASD/arrows move · Q/E/Z/C diagonals · Alt+click = follow · Enter chat · M map · P doll · I bag · K spells · L skills · O macros · G all-names · R guard-zone lines · J journal · F6 windows by keyboard · N <button id="mutebtn" type="button" style="cursor:pointer">sound</button> · <button id="optbtn" type="button" style="cursor:pointer">⚙ options</button> · <button id="logoutbtn" type="button" style="cursor:pointer">⎋ log out</button>
       </div>
       <div class="legend" style="margin-top:6px">
         <b>targeting:</b> F last target · Shift+F attack last · V target self · X bandage self · Shift+X bandage last · right-click closes a window

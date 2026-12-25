@@ -702,5 +702,9 @@ function toggleOptions(force) {
   const el = document.getElementById("options");
   if (!el) return;
   const on = force != null ? force : !el.classList.contains("on");
-  if (on) { renderOptions(); el.classList.add("on"); } else el.classList.remove("on");
+  if (on) {
+    renderOptions();
+    if (!el.classList.contains("on")) bringToFront(el);   // not behind an open book or journal
+    el.classList.add("on");
+  } else el.classList.remove("on");
 }

@@ -171,6 +171,9 @@ class Element {
 
   // ── queries ─────────────────────────────────────────────────────────────
   matches(sel) { return parseSelector(sel).some((seq) => matchSeq(this, seq)); }
+  get tabIndex() { return this.hasAttribute("tabindex") ? Number(this.getAttribute("tabindex")) : /^(BUTTON|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(this.tagName) || (this.tagName === "A" && this.hasAttribute("href")) ? 0 : -1; }
+  set tabIndex(v) { this.setAttribute("tabindex", v); }
+  get isConnected() { let p = this; while (p.parentNode) p = p.parentNode; return p === this.ownerDocument.documentElement || p === this.ownerDocument; }
   closest(sel) { for (let p = this; p; p = p.parentElement) if (p.matches(sel)) return p; return null; }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   querySelectorAll(sel) {

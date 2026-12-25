@@ -943,6 +943,7 @@ function saveInfoBar() {
 function toggleInfoBar() {
   infoBarOn = !infoBarOn;
   document.getElementById("infobar").classList.toggle("on", infoBarOn);
+  if (infoBarOn) bringToFront(document.getElementById("infobar"));
   saveInfoBar();
   if (infoBarOn && scene) refreshInfoBar(scene);
 }
@@ -1119,6 +1120,7 @@ function cbText(amount, cmp) {
 function toggleCounterBar() {
   counterBarOn = !counterBarOn;
   document.getElementById("counterbar").classList.toggle("on", counterBarOn);
+  if (counterBarOn) bringToFront(document.getElementById("counterbar"));
   saveCounterBar();
   if (counterBarOn) renderCounterSlots();
 }
@@ -1290,6 +1292,7 @@ let netRate = { in: 0, out: 0 };
 function toggleNetStats() {
   netStatsOn = !netStatsOn;
   document.getElementById("netstats").classList.toggle("on", netStatsOn);
+  if (netStatsOn) bringToFront(document.getElementById("netstats"));
   preferenceStorage.setItem("anima.netStatsOn", netStatsOn ? "1" : "0");
   netPrev = null; netRate = { in: 0, out: 0 };   // a fresh window starts fresh
   if (netStatsOn) refreshNetStats();
@@ -1363,6 +1366,7 @@ let inspectData = null;   // { kind, title, rows: [[k, v], …], raw }
 function toggleInspector() {
   inspectOn = !inspectOn;
   document.getElementById("inspector").classList.toggle("on", inspectOn);
+  if (inspectOn) bringToFront(document.getElementById("inspector"));
   preferenceStorage.setItem("anima.inspectOn", inspectOn ? "1" : "0");
   if (!inspectOn) armInspect(false);
   renderInspector();

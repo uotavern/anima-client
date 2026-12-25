@@ -33,9 +33,18 @@ function showTipLines(lines) {
 function showTip(txt) { showTipLines([txt]); }
 function hideTip() { const t = document.getElementById("tip"); if (t) t.style.display = "none"; }
 let tipShowAt = 0;             // TooltipDelayBeforeDisplay: nothing shows before this
+// A shard without property lists (before AOS) never answers, so meanwhile, or for
+// good, show what we know: a mobile's name, or the item's plain tile name.
+function tipStandIn(serial) {
+  const is = (o) => (o.serial >>> 0) === serial;
+  const mob = scene && (scene.mobiles || []).find(is);
+  if (mob) return mob.name || "…";
+  const item = scene && ((scene.contItems || []).find(is) || (scene.items || []).find(is));
+  return (item && itemPlateName(item)) || "…";
+}
 function hoverTipNow() {
   const lines = scene && scene.opl ? scene.opl[tipSerial] : null;
-  if (lines && lines.length) showTipLines(lines); else showTip("…");
+  if (lines && lines.length) showTipLines(lines); else showTip(tipStandIn(tipSerial));
 }
 function applyTipOpacity() {
   const t = document.getElementById("tip");
@@ -57,7 +66,7 @@ function hoverEntity(serial) {
   }
   if (lines && lines.length) { showTipLines(lines); return; }
   if (!oplReq.has(serial)) { oplReq.add(serial); sendInput("oplreq:" + serial); }
-  showTip("…");
+  showTip(tipStandIn(serial));
 }
 // Back-compat alias: world-item sprites hover through this.
 function hoverItem(serial) { hoverEntity(serial); }
@@ -77,6 +86,7 @@ function refreshTip() {
   if (tipSerial == null || performance.now() < tipShowAt) return;
   const lines = scene && scene.opl ? scene.opl[tipSerial] : null;
   if (lines && lines.length) showTipLines(lines);
+  else if (settings.tooltips) showTip(tipStandIn(tipSerial));   // the tile name may have just loaded
 }
 
 // ---- paperdoll equip-icon tooltip (OPL + hair/beard dye swatch) ----

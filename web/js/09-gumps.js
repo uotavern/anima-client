@@ -97,6 +97,167 @@ document.addEventListener("contextmenu", (e) => {
   if (closer) closer.click();
 });
 
+// ---- windows from the keyboard ----------------------------------------------
+//
+// F6 moves into the front window, then on to the next; Tab moves between its
+// controls, Enter or Space presses one, Esc closes it and Shift+F6 goes back to
+// the game. Outside a window Tab stays war mode. One set of delegated listeners
+// covers every window, for the same reason as the right-click close above.
+const KEY_WINDOWS = ".gump-win, #worldmap";
+// What Esc closes from the game itself: panels the player opened to read. Bags,
+// the status sheet and the bars stay up during play, and a server dialog's close
+// is an answer.
+const ESC_WINDOWS = "#worldmap, #party, #macros, #paperdoll, #spellbook, #skills, #options, #combatbook, "
+  + "#racialbook, #ignorelist, .about-win, .wm-markers, #shop-win, .legacy-menu-win, .book-win";
+const KEY_NATIVE = "button, input, select, textarea, a[href], summary, [contenteditable]";
+let keyDriven = false;           // the last input was a key, not the mouse
+function shownWindows(sel) {     // back to front
+  const z = (el) => Number(getComputedStyle(el).zIndex) || 0;
+  return [...document.querySelectorAll(sel)].filter((el) => getComputedStyle(el).display !== "none")
+    .sort((a, b) => z(a) - z(b));
+}
+function closeWindowByKey(win) {
+  const closer = win.querySelector(".gump-close, #wmclose");
+  if (closer) closer.click();
+  return !!closer;
+}
+function closeFrontWindow() {
+  const win = shownWindows(ESC_WINDOWS).pop();
+  return !!win && closeWindowByKey(win);
+}
+// Most of our rows and tabs are plain elements with a click listener. The hand
+// cursor is what already marks them for the mouse, so it marks them here too.
+function windowControls(win) {
+  const out = [];
+  for (const el of win.querySelectorAll("*")) {
+    if (el.matches(KEY_NATIVE)) { if (!el.disabled) out.push(el); continue; }
+    const made = el.dataset.keyControl === "1";
+    if (!made) {
+      if (el.hasAttribute("tabindex") || el.closest("label") || el.querySelector(KEY_NATIVE)) continue;
+      if (getComputedStyle(el).cursor !== "pointer") continue;
+      if (getComputedStyle(el.parentElement).cursor === "pointer") continue;   // inherited
+      el.dataset.keyControl = "1"; el.tabIndex = 0;
+      if (!el.hasAttribute("role")) el.setAttribute("role", "button");
+      if (el.matches(".gump-close, #wmclose") && !el.hasAttribute("aria-label")) el.setAttribute("aria-label", el.title || "Close");
+    }
+    if (el.matches(".cont-item[data-serial]")) el.setAttribute("aria-label", containerItemName(el.dataset) || "item");
+    out.push(el);
+  }
+  return out;
+}
+// Tab goes round inside the window: past its end lies the game, where Tab is war
+// mode. The ✕ comes last, so the first Tab does not land on it.
+function stepWindowFocus(win, from, back) {
+  const closer = (el) => el.matches(".gump-close, #wmclose, .gump-close *");
+  const shown = (el) => !el.checkVisibility || el.checkVisibility({ visibilityProperty: true });
+  const all = windowControls(win).filter((el) => el.tabIndex >= 0 && shown(el));
+  const list = [...all.filter((el) => !closer(el)), ...all.filter(closer)];
+  if (!list.length) return;
+  const at = list.indexOf(from);
+  list[at < 0 ? (back ? list.length - 1 : 0) : (at + (back ? list.length - 1 : 1)) % list.length].focus();
+}
+function focusWindow(win) {
+  bringToFront(win);
+  windowControls(win);
+  if (!win.hasAttribute("role")) win.setAttribute("role", "dialog");
+  if (!win.hasAttribute("aria-label")) {
+    const title = win.querySelector(".gump-title > span");
+    win.setAttribute("aria-label", (title && title.textContent.trim()) || (win.id === "worldmap" ? "World map" : "Window"));
+  }
+  // Focusable only while it has the focus: left on, a click on the window's
+  // background would take the keys away from the game.
+  win.tabIndex = -1;
+  win.addEventListener("blur", () => win.removeAttribute("tabindex"), { once: true });
+  win.focus();
+}
+function focusNextWindow() {
+  const wins = [...document.querySelectorAll(KEY_WINDOWS)].filter((el) => getComputedStyle(el).display !== "none");
+  if (!wins.length) return;
+  const inside = document.activeElement && document.activeElement.closest(KEY_WINDOWS);
+  // Each one entered goes to the front, so the rearmost is always the next.
+  focusWindow(inside ? wins[0] : shownWindows(KEY_WINDOWS).pop());
+}
+function pressControl(el) {
+  if (!el.matches(".cont-item[data-serial]")) { el.click(); return; }
+  if (targetingActive()) { resolveObjectTarget(Number(el.dataset.serial)); return; }
+  // Items are used by a double-click, except in the loot view, where one takes them.
+  const r = el.getBoundingClientRect();
+  const ev = new MouseEvent(el.closest(".cont-loot") ? "click" : "dblclick", { bubbles: true, cancelable: true,
+    clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+  ev.__pxRetarget = true;        // this very item, whatever art overlaps its middle
+  el.dispatchEvent(ev);
+}
+// An item in a bag is only a picture: name it while the keyboard is on it.
+document.addEventListener("focusin", (e) => {
+  const cell = keyDriven && e.target.closest && e.target.closest(".cont-item[data-serial]");
+  if (!cell) return;
+  hoverEntity(Number(cell.dataset.serial));
+  const r = cell.getBoundingClientRect();
+  const tip = document.getElementById("tip");
+  if (tip) { tip.style.left = (r.right + 14) + "px"; tip.style.top = (r.bottom + 10) + "px"; }
+});
+document.addEventListener("focusout", (e) => {
+  const cell = e.target.closest && e.target.closest(".cont-item[data-serial]");
+  if (cell) hoverOut(Number(cell.dataset.serial));
+});
+window.addEventListener("mousedown", () => { keyDriven = false; }, true);
+window.addEventListener("keydown", (e) => {
+  keyDriven = true;
+  const t = e.target;
+  if (!t || !t.closest || t.closest("#login, dialog, [aria-modal=true]")) return;
+  const win = t.closest(KEY_WINDOWS);
+  if (e.code === "F6" && !e.ctrlKey && !e.altKey && !e.metaKey && t.id !== "mc-key"
+      && !chatting && !settings.noHotkeys && !macroFor(e)) {
+    e.preventDefault(); e.stopPropagation();
+    if (!e.shiftKey) focusNextWindow();
+    else if (win) document.activeElement.blur();
+    return;
+  }
+  if (!win) return;
+  if (e.code === "Tab") {
+    if (win.matches(".hdesign-win")) return;   // has its own order and keeps its keys
+    e.preventDefault(); e.stopPropagation();
+    stepWindowFocus(win, t, e.shiftKey);
+  } else if (t.dataset.keyControl === "1" && (e.code === "Enter" || e.code === "NumpadEnter" || e.code === "Space")) {
+    e.preventDefault(); e.stopPropagation();
+    if (!e.repeat) pressControl(t);
+  }
+}, true);
+// Bubble phase, so a window with its own Esc (search fields, the house editor) goes first.
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "Escape" || e.defaultPrevented || !e.target.closest) return;
+  const win = e.target.closest(KEY_WINDOWS);
+  if (!win) return;
+  // Esc in a text field only leaves it, so a half-written page is not lost.
+  const typing = isTypingTarget(e.target)
+    && !e.target.matches("button, select, [data-key-control], input[type=checkbox], input[type=radio], input[type=range]");
+  if (typing) focusWindow(win);
+  else { if (document.activeElement) document.activeElement.blur(); closeWindowByKey(win); }
+  e.preventDefault(); e.stopPropagation();
+});
+window.addEventListener("click", (e) => {
+  const t = e.target;
+  const el = t && t.closest && t.closest("button, input, select, [data-key-control]");
+  if (!el || el.closest("#login, dialog, [aria-modal=true]")) return;
+  if (!keyDriven) {
+    // A button or slider pressed with the mouse must not keep the keyboard: the
+    // walk keys and shortcuts would stay dead until the next click on the world.
+    if (el === document.activeElement && el.matches("button, input[type=checkbox], input[type=radio], input[type=range], [data-key-control]")) el.blur();
+    return;
+  }
+  // A press that redraws its own list drops the pressed row and the focus with
+  // it. Go to whatever now stands in its place.
+  const win = el.closest(KEY_WINDOWS);
+  if (!win) return;
+  const at = windowControls(win).indexOf(el);
+  setTimeout(() => {
+    if (el.isConnected || !win.isConnected || getComputedStyle(win).display === "none") return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const now = windowControls(win);
+    if (now.length) now[Math.min(Math.max(at, 0), now.length - 1)].focus();
+  }, 0);
+}, true);
+
 // --- paperdoll (toggled by the 'P' key; ✕/Esc close) ---
 // pdTarget: null = our own doll; a serial = another mobile's doll (double-click an
 // NPC/player to inspect their equipment, ClassicUO-style).
@@ -108,6 +269,7 @@ function togglePaperdoll() {
   pdTarget = null;
   paperdollOn = true;
   const pd = document.getElementById("paperdoll");
+  if (!pd.classList.contains("on")) bringToFront(pd);
   pd.classList.add("on"); pd._sig = null;
   refreshPaperdoll();
 }
@@ -116,6 +278,7 @@ function openMobilePaperdoll(serial) {
   pdTarget = serial >>> 0;
   paperdollOn = true;
   const pd = document.getElementById("paperdoll");
+  if (!pd.classList.contains("on")) bringToFront(pd);
   pd.classList.add("on"); pd._sig = null;
   refreshPaperdoll();
 }
@@ -343,6 +506,7 @@ function loadAbilityText() {
 function toggleCombatBook() {
   cbkOn = !cbkOn;
   document.getElementById("combatbook").classList.toggle("on", cbkOn);
+  if (cbkOn) bringToFront(document.getElementById("combatbook"));
   preferenceStorage.setItem("anima.combatBookOn", cbkOn ? "1" : "0");
   if (cbkOn) { loadAbilityText(); renderCombatBook(true); }
 }
@@ -458,6 +622,7 @@ let rcbOn = preferenceStorage.getItem("anima.racialBookOn") === "1";
 function toggleRacialBook() {
   rcbOn = !rcbOn;
   document.getElementById("racialbook").classList.toggle("on", rcbOn);
+  if (rcbOn) bringToFront(document.getElementById("racialbook"));
   preferenceStorage.setItem("anima.racialBookOn", rcbOn ? "1" : "0");
   if (rcbOn) { loadAbilityText(); renderRacialBook(true); }
 }
@@ -831,6 +996,7 @@ function toggleSpellbook() {
   spellbookOn = !spellbookOn;
   const sb = document.getElementById("spellbook");
   sb.classList.toggle("on", spellbookOn);
+  if (spellbookOn) bringToFront(sb);
   if (spellbookOn) { buildSpellbook(); refreshSpellMana(); requestUnknownSpellbookContents(); }
 }
 function closeSpellbook() {
@@ -889,6 +1055,7 @@ function toggleSkills() {
   skillsOn = !skillsOn;
   const sk = document.getElementById("skills");
   sk.classList.toggle("on", skillsOn);
+  if (skillsOn) bringToFront(sk);
   if (skillsOn) { sk._sig = null; refreshSkills(); }
 }
 
@@ -1229,6 +1396,7 @@ function toggleParty() {
   partyOn = !partyOn;
   const w = document.getElementById("party");
   w.classList.toggle("on", partyOn);
+  if (partyOn) bringToFront(w);
   if (partyOn) { w._sig = null; refreshParty(); }
 }
 function closeParty() {

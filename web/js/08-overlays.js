@@ -1348,6 +1348,7 @@ let ignoreListOn = preferenceStorage.getItem("anima.ignoreListOn") === "1";
 function toggleIgnoreList() {
   ignoreListOn = !ignoreListOn;
   document.getElementById("ignorelist").classList.toggle("on", ignoreListOn);
+  if (ignoreListOn) bringToFront(document.getElementById("ignorelist"));
   preferenceStorage.setItem("anima.ignoreListOn", ignoreListOn ? "1" : "0");
   if (ignoreListOn) renderIgnoreList(); else armIgnorePick(false);
 }

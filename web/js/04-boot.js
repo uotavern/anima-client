@@ -1360,7 +1360,8 @@ function wireLogin() {
 function isTypingTarget(el) {
   if (!el) return false;
   const t = el.tagName;
-  return t === "INPUT" || t === "TEXTAREA" || t === "SELECT" || t === "BUTTON" || el.isContentEditable;
+  return t === "INPUT" || t === "TEXTAREA" || t === "SELECT" || t === "BUTTON" || el.isContentEditable
+    || !!(el.dataset && el.dataset.keyControl);   // a row or tab reached by keyboard (09-gumps.js)
 }
 // Failed attempts belong to the endpoint/account actually submitted. A later
 // server selection must not inherit the old error on every scene poll. Older

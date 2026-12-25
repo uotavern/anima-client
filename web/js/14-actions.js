@@ -481,5 +481,6 @@ addMacroVerbs([
   simpleVerb("closeidle", "close inactive health bars", () => closeInactiveHealthBars()),
   simpleVerb("closecorpses", "close corpse windows", () => closeCorpseWindows()),
   simpleVerb("closeall", "close windows", () => closeAllWindows()),
+  simpleVerb("nextwindow", "keyboard: next window", () => focusNextWindow()),
   simpleVerb("quit", "log out", () => requestLogout()),
 ]);

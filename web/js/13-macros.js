@@ -687,26 +687,15 @@ function setupInput() {
     // Belt-and-braces: the dialog's own keydown listener (stopPropagation) already
     // handles Esc while it has focus; this only catches it somehow losing focus.
     if (e.code === "Escape" && splitWin) { e.preventDefault(); closeSplitDialog(); return; }
-    if (e.code === "Escape" && partyOn) { e.preventDefault(); closeParty(); return; }
-    if (e.code === "Escape" && macrosOn) { e.preventDefault(); closeMacros(); return; }
-    if (e.code === "Escape" && wmOn) { e.preventDefault(); closeWorldmap(); return; }
-    if (e.code === "Escape" && paperdollOn) { e.preventDefault(); closePaperdoll(); return; }
-    if (e.code === "Escape" && spellbookOn) { e.preventDefault(); closeSpellbook(); return; }
-    if (e.code === "Escape" && skillsOn) { e.preventDefault(); closeSkills(); return; }
-    if (e.code === "Escape" && shopWin) { e.preventDefault(); dismissDialog("shop", SHOP_KEY); return; }
-    if (e.code === "Escape" && dialogWindows("legacyMenus").size) {
-      e.preventDefault();
-      const serial = [...dialogWindows("legacyMenus").keys()].pop();
-      answerLegacyMenu(serial, 0);
-      return;
-    }
-    if (e.code === "Escape" && popupEl) { e.preventDefault(); hidePopup(true); return; }
-    if (e.code === "Escape" && bookWin) { e.preventDefault(); closeBook(); return; }
-    // Esc cancels targeting: tell the SERVER to drop the cursor (so the spell/skill
-    // waiting for a target is aborted, not left hanging) and hide the local UI.
+    // Esc cancels targeting before it closes anything (ClassicUO
+    // GameSceneInputHandler.OnKeyDown): tell the SERVER to drop the cursor (so the
+    // spell/skill waiting for a target is aborted, not left hanging) and hide the local UI.
     if (e.code === "Escape" && scene && scene.target && scene.target.active === 1 && !targetUIHidden) {
       e.preventDefault(); sendInput("targetcancel"); endTargetUI(); return;
     }
+    if (e.code === "Escape" && popupEl) { e.preventDefault(); hidePopup(true); return; }
+    if (e.code === "Escape" && clearHouseDesignTool()) { e.preventDefault(); return; }
+    if (e.code === "Escape" && closeFrontWindow()) { e.preventDefault(); return; }
     // Tab = toggle war mode (ClassicUO default). preventDefault so it never moves
     // focus; send the opposite of the server's authoritative `scene.war`.
     if (e.code === "Tab") {
