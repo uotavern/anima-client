@@ -180,6 +180,9 @@ test("server dialog kinds isolate sizes while preserving legacy shared geometry"
   ctx.run('__small = buildGumpWindow({serial:1,gumpId:10,w:200,h:100,elements:[]})');
   ok(!ctx.run('__small.el.querySelector(".gump-body").style.width'), "ambiguous legacy size is not inherited");
   ctx.run('saveWinGeom(winKey(__small.el), {left:30,top:40,w:210,h:110})');
+  const unmarked = ctx.run('buildGumpWindow({serial:98,gumpId:10,w:300,h:100,elements:[]})');
+  ok(!unmarked.el.querySelector(".gump-body").style.width, "a size nobody chose, as older versions saved");
+  ctx.run('saveWinGeom(".dialog-win-10", {sized:1}); for (const e of [...document.querySelectorAll(".dialog-win-10, .dialog-win")]) e.remove()');
   ctx.run('__large = buildGumpWindow({serial:2,gumpId:20,w:600,h:480,elements:[]})');
   ok(!ctx.run('__large.el.querySelector(".gump-body").style.width'), "different kind keeps natural content size");
   eq(ctx.run('__large.canvas.style.width'), '600px');
@@ -188,7 +191,7 @@ test("server dialog kinds isolate sizes while preserving legacy shared geometry"
   eq(ctx.run('__reopen.el.querySelector(".gump-body").style.height'), '110px');
   eq(ctx.run('__reopen.el.style.left'), '30px');
   deepEq(saved(ctx)['.dialog-win'], legacy, "old config remains available in backup");
-  deepEq(saved(ctx)['.dialog-win-10'], {left:30,top:40,w:210,h:110});
+  deepEq(saved(ctx)['.dialog-win-10'], {left:30,top:40,w:210,h:110,sized:1});
 });
 
 test("a second window of a kind opens beside the first, not exactly over it", () => {

@@ -1466,6 +1466,9 @@ function partyMemberInView(serial) {
 // What is left is honest: the row is DIMMED to say the reading is old, and 0xF0
 // still tells us where they are, which is the part UO does make available.
 
+// A member's name comes with their body, which the shard may take away again once
+// they are far off. Keep the last one heard (ClassicUO `PartyMember.Name`).
+const partyNames = new Map();
 let inviteSeen = 0;
 function refreshParty() {
   const party = (scene && scene.party) || { leader: 0, members: [], invite: 0 };
@@ -1480,6 +1483,7 @@ function refreshParty() {
     partyOn = true;
     document.getElementById("party").classList.add("on");
   }
+  for (const m of party.members || []) if (m.name) partyNames.set(m.serial >>> 0, m.name);
   if (!partyOn) return;
   const win = document.getElementById("party");
   // Mana and stamina belong in the signature: they were already on the wire
@@ -1537,7 +1541,7 @@ function refreshParty() {
       // real hits/max (our unnormalized self status), so show true numbers there.
       const isSelf = (m.serial | 0) === ((scene.player && scene.player.serial) | 0);
       const hp = max <= 0 ? "—" : isSelf ? `${m.hits | 0}/${max}` : `${pct}%`;
-      const name = (m.name || "Member").replace(/[<>&]/g, "");
+      const name = (m.name || partyNames.get(m.serial >>> 0) || "Member").replace(/[<>&]/g, "");
       // Mana/stam are normalized to 25 for everyone but us, exactly like hits, so
       // they are only ever drawn as a ratio — never printed as numbers beside our
       // own real ones.

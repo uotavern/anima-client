@@ -1,5 +1,5 @@
 const { newContext } = require('./harness.js');
-const { test, eq, ok } = require('./run.js');
+const { test, eq, ok, deepEq } = require('./run.js');
 function setup(elements) {
   const ctx = newContext(); ctx.mountPage(); ctx.loadAll();
   ctx.run(`__win = buildGumpWindow(${JSON.stringify({serial:123,gumpId:9,w:500,h:300,elements})});`);
@@ -54,8 +54,23 @@ test('html boxes wrap and scroll, one-line text still runs on', () => {
   const node=(i)=>ctx.run(`__win.nodes[${i}]`), has=(i,c)=>node(i).classList.contains(c);
   ok(has(0,'dlg-html')&&has(0,'dlg-scroll')); eq(node(0).style.height,'140px');
   ok(has(1,'dlg-html')&&!has(1,'dlg-scroll')); eq(node(1).style.height,'12.5px','no half line below the first');
-  ok(has(2,'dlg-scroll')&&has(2,'dlg-html-bg')); eq(node(2).style.color,'#ff0000');
+  ok(node(2).querySelector('.dlg-html-bg').classList.contains('dlg-scroll'));
+  ok(has(2,'dlg-panel'),'on a panel of its own'); eq(node(2).style.color,'#ff0000');
   ok(!has(3,'dlg-html')&&has(3,'dlg-text-crop'));
+});
+test('words keep the server\'s color on its art and are lifted on our window', () => {
+  const html = (extra) => ({t:'text',x:120,y:40,w:90,h:20,s:'Hi <basefont color=#000080>you',page:0,...extra});
+  const seen=(ctx,i)=>{const n=ctx.run(`__win.nodes[${i}]`);return [n.style.color,n.querySelector('[data-gc]').style.color]};
+  const panel=setup([{t:'bg',x:100,y:10,w:300,h:200,g:5054,page:0},html(),html({x:500})]);
+  eq(panel.run('__win.nodes[0].children.length'),9);
+  deepEq(seen(panel,1),['black','#000080']);
+  ok(seen(panel,2)[1]!=='#000080'&&seen(panel,2)[0]==='','beside the panel');
+  eq(panel.run('__win.nodes[0].style.left'),'0px','no empty strip before the first element');
+  // A picture counts once its size is known.
+  const book=setup([{t:'pic',x:100,y:10,g:2200,page:0},html()]);
+  eq(seen(book,1)[0],'');
+  book.run(`(()=>{const e=__win.els[0].element;e.pw=400;e.ph=220;paintGumpText(__win);})()`);
+  deepEq(seen(book,1),['black','#000080']);
 });
 test('text colors meant for parchment stay readable on a dark window', () => {
   const ctx=setup([]), lift=(c)=>ctx.run(`gumpReadableColor(${JSON.stringify(c)})`);

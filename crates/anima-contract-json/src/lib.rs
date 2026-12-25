@@ -260,7 +260,9 @@ fn skill_json(s: &SkillView) -> Value {
 /// cliloc the core can't look up itself.
 fn gump_element_json(e: &GumpElement) -> Value {
     match e {
-        GumpElement::Background { x, y, w, h, page } => {
+        GumpElement::Background {
+            x, y, w, h, page, ..
+        } => {
             json!({"type": "background", "x": x, "y": y, "w": w, "h": h, "page": page})
         }
         GumpElement::Image {
@@ -268,6 +270,7 @@ fn gump_element_json(e: &GumpElement) -> Value {
             y,
             graphic,
             page,
+            ..
         } => {
             json!({"type": "image", "x": x, "y": y, "graphic": graphic, "page": page})
         }
@@ -283,7 +286,9 @@ fn gump_element_json(e: &GumpElement) -> Value {
             "type": "button", "x": x, "y": y, "graphic": graphic, "reply_id": reply_id,
             "pageflag": pageflag, "param": param, "page": page,
         }),
-        GumpElement::Text { x, y, w, s, page } => {
+        GumpElement::Text {
+            x, y, w, s, page, ..
+        } => {
             json!({"type": "text", "x": x, "y": y, "w": w, "s": s, "page": page})
         }
         GumpElement::Html {

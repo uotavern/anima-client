@@ -16,11 +16,25 @@ use super::*;
 /// produces is byte-for-byte identical to before the split.
 pub(super) fn gump_element_json(e: &GumpElement, cliloc_table: Option<&Cliloc>) -> Value {
     match e {
-        GumpElement::Background { x, y, w, h, page } => {
-            json!({"t":"bg","x":x,"y":y,"w":w,"h":h,"page":page})
+        GumpElement::Background {
+            x,
+            y,
+            w,
+            h,
+            graphic,
+            page,
+        } => {
+            json!({"t":"bg","x":x,"y":y,"w":w,"h":h,"g":graphic,"page":page})
         }
-        // Decorative art — we draw a plain marker, so the gump id isn't needed.
-        GumpElement::Image { x, y, page, .. } => json!({"t":"bg","x":x,"y":y,"page":page}),
+        GumpElement::Image {
+            x,
+            y,
+            graphic,
+            hue,
+            page,
+        } => {
+            json!({"t":"pic","x":x,"y":y,"g":graphic,"hue":hue,"page":page})
+        }
         // `graphic` (the normal-state art) lets the client draw the real button
         // art (a small gump) instead of the raw reply id as text.
         GumpElement::Button {
@@ -39,19 +53,21 @@ pub(super) fn gump_element_json(e: &GumpElement, cliloc_table: Option<&Cliloc>) 
             x,
             y,
             w: None,
+            hue,
             s,
             page,
         } => {
-            json!({"t":"text","x":x,"y":y,"s":s,"page":page})
+            json!({"t":"text","x":x,"y":y,"s":s,"hue":hue,"page":page})
         }
         GumpElement::Text {
             x,
             y,
             w: Some(w),
+            hue,
             s,
             page,
         } => {
-            json!({"t":"text","x":x,"y":y,"w":w,"s":s,"page":page})
+            json!({"t":"text","x":x,"y":y,"w":w,"s":s,"hue":hue,"page":page})
         }
         // Resolve against the Cliloc table so NPC dialogs show real text, not
         // #ids. A "t":"text" like a plain Text element, told apart by its height
