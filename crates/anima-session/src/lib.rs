@@ -70,6 +70,7 @@ use anima_core::net::{
     LoginResult, StreamDecoder, Walker, CHARACTER_LIST_FLAG_LOGOUT_HANDSHAKE,
 };
 use anima_core::path::{find_path, find_path_near, Terrain, DEFAULT_MAX_EXPANSIONS};
+use anima_core::world::JournalEntry;
 use anima_core::world::{LegacyMenuKind, PromptKind, TipKind, World};
 
 // `DOOR_USE_COOLDOWN`/`MAX_DOOR_OPEN_ATTEMPTS` are only referenced by
@@ -80,6 +81,22 @@ use crate::pathing::{decide_blocked_step, BlockedStepAction, MapTerrain};
 
 /// Client version we report to the server (must match the login seed version).
 const CLIENT_VERSION: &str = "7.0.102.3";
+
+/// One journal line in words: see [`localize`]. The renderer's journal uses it too.
+pub fn journal_line(j: &JournalEntry, cliloc: Option<&Cliloc>) -> String {
+    let base = if j.cliloc == 0 {
+        j.text.clone()
+    } else {
+        cliloc
+            .and_then(|c| c.format(j.cliloc, &j.text))
+            .unwrap_or_else(|| format!("#{}", j.cliloc))
+    };
+    if j.affix_prepend {
+        format!("{}{base}", j.affix)
+    } else {
+        format!("{base}{}", j.affix)
+    }
+}
 
 /// Fill in every localized string an [`Observation`] carries but the core
 /// cannot resolve: journal lines, buff names/descriptions, and property lists.
@@ -101,20 +118,7 @@ const CLIENT_VERSION: &str = "7.0.102.3";
 /// back to `#<id>`, matching what the renderer shows.
 pub fn localize(obs: &mut Observation, cliloc: Option<&Cliloc>) {
     for j in &mut obs.new_journal {
-        let base = if j.cliloc == 0 {
-            j.text.clone()
-        } else {
-            cliloc
-                .and_then(|c| c.format(j.cliloc, &j.text))
-                .unwrap_or_else(|| format!("#{}", j.cliloc))
-        };
-        j.display = if j.affix.is_empty() {
-            base
-        } else if j.affix_prepend {
-            format!("{}{base}", j.affix)
-        } else {
-            format!("{base}{}", j.affix)
-        };
+        j.display = journal_line(j, cliloc);
     }
     // Property lists: "Spell Damage Increase 10%" instead of `1060483 / 10`.
     obs.opl_text = obs
@@ -2572,5 +2576,29 @@ mod route_tests {
             (5, 5),
             "must not walk onto the unstandable goal tile itself"
         );
+    }
+}
+
+#[cfg(test)]
+mod journal_line_tests {
+    use super::*;
+
+    #[test]
+    fn the_affix_goes_on_the_side_the_server_asked_for() {
+        // "Anima" + " : joined the party.": without it nobody knows who joined.
+        let mut j = JournalEntry {
+            cliloc: 1_008_094,
+            affix: "Anima".into(),
+            affix_prepend: true,
+            ..Default::default()
+        };
+        assert_eq!(journal_line(&j, None), "Anima#1008094");
+        j.affix_prepend = false;
+        assert_eq!(journal_line(&j, None), "#1008094Anima");
+        j = JournalEntry {
+            text: "hail".into(),
+            ..Default::default()
+        };
+        assert_eq!(journal_line(&j, None), "hail");
     }
 }

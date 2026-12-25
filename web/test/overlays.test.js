@@ -317,3 +317,21 @@ test("someone at the top edge is still readable, line by line", () => {
   const b = [0, 1, 2].map((i) => ctx.run(`box(overheads[${i}].el, 60, 14)`));
   ok(b[0].t >= 0 && b[0].b <= b[1].t && b[1].b <= b[2].t, JSON.stringify(b));
 });
+
+test("a tooltip with nothing to say is not shown", () => {
+  const ctx = ovCtx();
+  ctx.run(`scene.mobiles = [{ serial: 5, name: "" }, { serial: 6, name: "Bram" }];`);
+  const tip = (serial) => ctx.run(`showTip("x"); tipSerial = ${serial}; hoverTipNow(); [document.getElementById("tip").style.display, document.getElementById("tip").textContent]`);
+  eq(tip(5)[0], "none", "a name the shard has not sent");
+  eq(tip(6)[0], "block");
+  deepEq([tip(9)[0], ctx.run("tipStandIn(9)")], ["block", "Me"], "yourself");
+});
+
+test("a party invitation says who it is from", () => {
+  const ctx = ovCtx();
+  ctx.run(`scene.mobiles = [{ serial: 5, name: "Opal <b>" }]; scene.party = { leader: 0, members: [], invite: 5 }; partyOn = true; refreshParty();`);
+  const html = () => ctx.run(`document.getElementById("pt-invite-prompt").innerHTML`);
+  ok(html().includes("Opal &lt;b&gt; invites you to a party."), html());
+  ctx.run(`scene.party.invite = 7; refreshParty();`);
+  ok(html().includes("A party invitation is pending."), "somebody out of sight");
+});
