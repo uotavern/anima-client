@@ -58,6 +58,7 @@ type ActiveLogin = Arc<Mutex<Option<LoginControl>>>;
 mod assets;
 mod autowalk;
 mod commands;
+mod facet_maps;
 mod http;
 mod input;
 mod login;
@@ -462,6 +463,7 @@ pub fn bind_with_launcher(cfg: PlayConfig, launcher: Arc<LauncherStore>) -> io::
             lights: lights.clone(),
             texmaps,
             worldmap,
+            facet_maps: Arc::new(facet_maps::FacetMaps::new(data_dir.clone())),
             sounds,
             music,
             sse_hub: sse_hub.clone(),

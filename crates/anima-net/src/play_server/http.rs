@@ -26,6 +26,7 @@ pub(super) struct SpawnHttp {
     pub(super) lights: Option<Arc<Lights>>,
     pub(super) texmaps: Option<Arc<Texmaps>>,
     pub(super) worldmap: Arc<Mutex<Option<Vec<u8>>>>,
+    pub(super) facet_maps: Arc<super::facet_maps::FacetMaps>,
     pub(super) sounds: Option<Arc<Sounds>>,
     pub(super) music: Arc<HashMap<u16, PathBuf>>,
     pub(super) sse_hub: SseHub,
@@ -65,6 +66,7 @@ pub(super) fn spawn_http(server: Arc<Server>, args: SpawnHttp) {
         lights,
         texmaps,
         worldmap,
+        facet_maps,
         sounds,
         music,
         sse_hub,
@@ -109,6 +111,7 @@ pub(super) fn spawn_http(server: Arc<Server>, args: SpawnHttp) {
         let texmap_cache = texmap_cache.clone();
         let gump_cache = gump_cache.clone();
         let worldmap = worldmap.clone();
+        let facet_maps = facet_maps.clone();
         let sounds = sounds.clone();
         let music = music.clone();
         let sse_hub = sse_hub.clone();
@@ -147,6 +150,7 @@ pub(super) fn spawn_http(server: Arc<Server>, args: SpawnHttp) {
                     texmap_cache: &texmap_cache,
                     gump_cache: &gump_cache,
                     worldmap: &worldmap,
+                    facet_maps: &facet_maps,
                     sounds: &sounds,
                     music: &music,
                     sse_hub: &sse_hub,
@@ -191,6 +195,7 @@ pub(super) struct Ctx<'a> {
     pub(super) texmap_cache: &'a TexmapCache,
     pub(super) gump_cache: &'a GumpCache,
     pub(super) worldmap: &'a Arc<Mutex<Option<Vec<u8>>>>,
+    pub(super) facet_maps: &'a super::facet_maps::FacetMaps,
     pub(super) sounds: &'a Option<Arc<Sounds>>,
     pub(super) music: &'a Arc<HashMap<u16, PathBuf>>,
     pub(super) sse_hub: &'a SseHub,
@@ -234,6 +239,7 @@ pub(super) fn handle_request(ctx: Ctx) {
         texmap_cache,
         gump_cache,
         worldmap,
+        facet_maps,
         sounds,
         music,
         sse_hub,
@@ -634,11 +640,21 @@ pub(super) fn handle_request(ctx: Ctx) {
         });
     } else if url == "/worldmap.png" {
         // Ready once the background render finishes; 503 (retry) until then.
-        let bytes = worldmap.lock().unwrap().clone();
-        match bytes {
-            Some(b) => respond_png(req, b),
-            None => {
+        use super::facet_maps::{requested_facet, FacetMap};
+        let map = match requested_facet(&raw_url) {
+            0 => match worldmap.lock().unwrap().clone() {
+                Some(bytes) => FacetMap::Ready(Arc::new(bytes)),
+                None => FacetMap::Building,
+            },
+            other => facet_maps.get(other),
+        };
+        match map {
+            FacetMap::Ready(bytes) => respond_png(req, bytes.to_vec()),
+            FacetMap::Building => {
                 let _ = req.respond(Response::from_string("building").with_status_code(503));
+            }
+            FacetMap::Missing => {
+                let _ = req.respond(Response::from_string("no such map").with_status_code(404));
             }
         }
     } else if url == "/skillinfo.json" {

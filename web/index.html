@@ -782,6 +782,23 @@
       .sk-group { color: #8ab4f8; font-size: 11px; letter-spacing: .04em; margin: 8px 0 3px;
         padding-bottom: 2px; border-bottom: 1px solid #2a2f37; }
       .sk-group:first-child { margin-top: 0; }
+      .skg-fold, .skg-act, .skg-new { cursor: pointer; }
+      .skg-sum { color: #9aa0a6; margin-left: 6px; }
+      .skg-act { float: right; margin-left: 8px; color: #6b7280; }
+      .skg-act:hover, .skg-new:hover { color: #fff; }
+      .skg-new { color: #6b7280; font-size: 11px; margin-top: 8px; }
+      .gump-win.rolled { height: auto !important; min-height: 0; overflow: hidden; }
+      .gump-win.rolled > :not(.gump-title) { display: none !important; }
+      .status-short #statusbar .gump-body > .row:nth-of-type(n + 12):not(:nth-of-type(17)) { display: none; }
+      .all-font :is(body, .gump-win, .hb-win, #chatbar, #hud, input, button, select) { font-family: var(--all-font); }
+      .tip-font #tip, .tip-font #tip * { font-family: var(--tip-font); }
+      .chat-clear #chatbar { background: transparent; border-color: transparent; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+      #topbar { position: fixed; top: 0; left: 340px; z-index: 17; display: flex; align-items: center; gap: 2px; padding: 3px;
+        background: rgba(8, 11, 16, .92); border: 1px solid #2a2f37; border-radius: 6px; user-select: none; }
+      #topbar button { font: inherit; font-size: 12px; padding: 3px 7px; border: 0; border-radius: 4px; background: transparent; color: #c7d0dc; cursor: pointer; }
+      #topbar button:hover { background: #1e242c; color: #fff; }
+      #topbar .tb-fold { cursor: move; padding: 2px 6px; color: #8ab4f8; }
+      #topbar.folded button { display: none; }
       /* Pulled-out skill buttons (floating, draggable, click to use). */
       .skill-gump, .macro-gump {
         position: fixed; z-index: 17; display: flex; align-items: center; gap: 6px;
@@ -1921,6 +1938,7 @@
     <script src="js/13-macros.js"></script>
     <script src="js/14-actions.js"></script>
     <script src="js/15-profile.js"></script>
+    <script src="js/16-extras.js"></script>
     <script src="preferences-ui.js"></script>
     <script src="js/15-replay.js?v=replay-video-21"></script>
     <script src="js/99-start.js"></script>

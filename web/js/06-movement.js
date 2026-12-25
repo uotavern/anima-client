@@ -171,7 +171,7 @@ function tiledataPathObj(z, height, pf) {
 }
 
 // ClassicUO `Pathfinder.CreateItemList`: land + statics + dynamic items on
-// tile (x,y) as PathObjs (mobiles are not modelled; multi components arrive
+// tile (x,y) as PathObjs (mobiles only under `staminaCheck`; multi components arrive
 // inside scene.statics with an `ms` field and are covered by the static loop
 // below, same as the Rust port's multi-component pass). Dynamic world items
 // need their own pass here: on this shard a boat deck is sent as ordinary
@@ -215,6 +215,7 @@ function createItemList(x, y) {
       if (obj) list.push(obj);
     }
   }
+  for (const m of peopleInTheWay(x, y)) list.push({ flags: POF_IMPASS, z: m.z | 0, avgZ: (m.z | 0) + 16, height: 16, landStretched: false });
   return list;
 }
 

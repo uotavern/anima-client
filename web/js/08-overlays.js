@@ -114,7 +114,8 @@ function applyOverheadColor(o) {
 // 1-bit glyphs are white; we CSS-mask them so `background-color` is the hue.
 // A 404 (fonts not loaded) falls back to the system font already on the label.
 function paintUoFont(el, text) {
-  const src = "font/text.png?font=1&uni=1&t=" + encodeURIComponent(text);
+  if (settings.chatFont === "plain") { el._fontSrc = ""; el.classList.remove("uo"); el.textContent = text; el._measure = true; return; }
+  const src = `font/text.png?font=${settings.chatFont}&uni=1&t=` + encodeURIComponent(text);
   if (el._fontSrc === src) return;
   el._fontSrc = src;
   const img = new Image();

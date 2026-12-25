@@ -18,7 +18,7 @@ async function main() {
   await app.init({ width: rs.w, height: rs.h, background: 0x05070a, antialias: false, resolution: 1, autoDensity: false, autoStart: false });
   app.canvas.style.width = "100%";
   app.canvas.style.height = "100%";
-  app.canvas.style.imageRendering = "pixelated"; // crisp nearest-neighbor upscale
+  app.canvas.style.imageRendering = settings.smoothPicture ? "auto" : "pixelated"; // crisp nearest-neighbor upscale
   window.addEventListener("resize", () => { const r = renderSize(); app.renderer.resize(r.w, r.h); markDirty(); });
   document.getElementById("map").appendChild(app.canvas);
   // Mouse-wheel / trackpad camera zoom: the player stays centered (the per-frame
@@ -67,15 +67,14 @@ async function main() {
   // Render-on-demand loop: renderFrame() advances the prediction/glide every
   // animation frame (so motion stays smooth), but app.render() — the expensive GPU
   // pass — only runs when the scene actually changed (movement, animation, a poll
-  // update) and at most ~RENDER_MS apart. Standing still ⇒ ~0 GPU work; walking ⇒
+  // update) and at most ~frameGapMs() apart. Standing still ⇒ ~0 GPU work; walking ⇒
   // a capped redraw rate. This is what kills the "600% CPU" (it was re-drawing the
   // whole world 60×/s unconditionally).
   let lastT = performance.now(), lastDraw = 0;
-  const RENDER_MS = 22; // ~45fps redraw ceiling
   function frame(now) {
     renderFrame(now - lastT); lastT = now;
     tickCorpseEyes(now);
-    if (dirty && now - lastDraw >= RENDER_MS) {
+    if (dirty && now - lastDraw >= frameGapMs() - 1) {
       // A render throw (e.g. a texture destroyed out from under a still-live
       // sprite — see the texture-cache eviction comments above) must not kill
       // this loop: requestAnimationFrame(frame) below would never run if

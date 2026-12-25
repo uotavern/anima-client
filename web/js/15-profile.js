@@ -19,6 +19,8 @@ function profileTick(s) {
   announceIncoming(s);
   recordJournal(s);
   noteDeath(s);
+  noteHouses(s);
+  if (wmOn && !wmImages.has(facetShown())) loadWorldmap();   // walked through a gate with the map open
   paintOptionHues();
   paintTipHue();
   if (!targetingActive()) hideMouseAura();
@@ -414,7 +416,7 @@ function containerArt(gump, serial) {
 // OverrideContainerLocation: beside the bag it came from, the top right corner,
 // or its own remembered place. "last" is what windows already do.
 const BAGPOS_KEY = "anima.bagpos";
-preferenceStorage.json(BAGPOS_KEY, (v) => prefArray(v, (p) => prefObject(p) && prefInteger(p.serial, 1) && prefNumber(p.x, 0, 20000) && prefNumber(p.y, 0, 20000), 200));
+preferenceStorage.json(BAGPOS_KEY, (v) => prefArray(v, (p) => prefObject(p) && prefInteger(p.serial, 1, 0xFFFFFFFF) && prefNumber(p.x, 0, 20000) && prefNumber(p.y, 0, 20000), 200));
 function placeContainer(el, serial) {
   const put = (x, y) => {
     el.style.right = "auto";
@@ -479,7 +481,7 @@ function noteDeath(s) {
     myCorpse = { x: s.player.x | 0, y: s.player.y | 0, facet: s.facet | 0 };
   }
 }
-function drawMapExtras(ctx, w, h) {
+function drawMapExtras(ctx, w, h, here = true) {
   if (wmOpts.grid && wmScale >= 4) {           // chunk lines, once they are far enough apart
     const corners = [[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => wmScreenToWorld(x, y, w, h));
     const span = (i) => [Math.min(...corners.map((c) => c[i])), Math.max(...corners.map((c) => c[i]))];
@@ -490,6 +492,7 @@ function drawMapExtras(ctx, w, h) {
     for (let y = Math.ceil(y0 / 8) * 8; y <= y1; y += 8) { ctx.moveTo(...wmWorldToScreen(x0, y, w, h)); ctx.lineTo(...wmWorldToScreen(x1, y, w, h)); }
     ctx.stroke();
   }
+  if (!here) return;
   const me = scene && scene.player;
   if (me && (wmOpts.selfName || wmOpts.selfBar)) {
     const [x, y] = wmWorldToScreen(me.x, me.y, w, h);

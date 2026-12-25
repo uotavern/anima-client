@@ -261,7 +261,7 @@ function drawMinimap(s) {
 
 // ---- full world map (server-rendered facet PNG, shown ISO with pan/zoom) ----
 const WORLDMAP_STEP = 1;     // must match scene::WORLDMAP_STEP (full-res world map)
-let wmImg = null, wmLoading = false, wmOn = false;
+let wmImg = null, wmOn = false;
 let wmScale = 1.0;
 let wmPan = { x: 0, y: 0 };
 let wmOcean = "#0b1b2c";    // out-of-map fill (sampled from a deep-sea corner of the map)
@@ -410,6 +410,7 @@ const WM_OPTS_DEFAULTS = {
   target: false,       // ClassicUO AllowPositionalTarget
   selfName: true,      // ClassicUO ShowPlayerName
   selfBar: true,       // ClassicUO ShowPlayerBar
+  houses: true,        // ClassicUO ShowMultis
 };
 let wmOpts = Object.assign({}, WM_OPTS_DEFAULTS);
 preferenceStorage.json(WM_OPTS_KEY, v => prefObject(v) ? Object.fromEntries(Object.entries(v).filter(([k, value]) => !["__proto__", "constructor", "prototype"].includes(k) && (!Object.hasOwn(WM_OPTS_DEFAULTS, k) || typeof value === "boolean"))) : null);
@@ -468,7 +469,7 @@ function wmAddMarkerOnPlayer() {
   if (!p) return;
   const name = window.prompt(`Marker at (${p.x}, ${p.y}) — name:`, "");
   if (name === null) return;
-  wmMarkers.push({ x: p.x | 0, y: p.y | 0, name: name.trim() });
+  wmMarkers.push({ x: p.x | 0, y: p.y | 0, name: name.trim(), map: facetHere() });
   saveMarkers(); drawWorldmap();
 }
 
@@ -478,11 +479,9 @@ function wmAddMarkerOnPlayer() {
 // which is exactly the opt-out the delegated close handler in 09-gumps.js
 // honours for the same reason.
 //
-// Not carried over from ClassicUO's set, and why: per-facet view (one
-// `worldmap.png` is rendered for the shard's current facet — a second facet
-// would need the server to render it), Show houses/boats (no multi list reaches
-// the scene), top-most (this map is a modal overlay, always on top), marker fonts/files and the map-tile cache reset (no cache — one
-// image).
+// Not carried over from ClassicUO's set, and why: top-most (this map is a modal
+// overlay, always on top), marker fonts and the map-tile cache reset (no cache —
+// one image per facet).
 function wmOpenMenu(clientX, clientY) {
   const flag = (key, label, after) => ({
     label, checked: () => !!wmOpts[key],
@@ -497,6 +496,7 @@ function wmOpenMenu(clientX, clientY) {
     flag("pois", "Show points of interest", applyWmFilterVisibility),
     flag("markers", "Show markers"),
     flag("markerNames", "Show marker names"),
+    flag("houses", "Show houses and boats seen"),
     flag("tracked", "Show party & guild"),
     flag("mobiles", "Show mobiles in view"),
     flag("names", "Show member names"),
@@ -509,6 +509,8 @@ function wmOpenMenu(clientX, clientY) {
     flag("grid", "Show grid when zoomed in"),
     flag("target", "Clicks answer the target cursor"),
     {},
+    { label: "Map…", run: () => facetMenu(clientX, clientY) },
+    { label: "Marker and zone files…", run: () => mapFilesMenu(clientX, clientY) },
     { label: "Markers manager…", run: openMarkersManager },
     { label: "Add marker on player", run: wmAddMarkerOnPlayer },
     {},
@@ -590,11 +592,14 @@ function renderMarkersManager() {
 }
 
 function loadWorldmap() {
-  if (wmImg || wmLoading) return;
-  wmLoading = true;
+  const facet = facetShown(), known = wmImages.get(facet);
+  wmImg = known && typeof known === "object" ? known : null;
+  if (known) return;
+  wmImages.set(facet, "loading");
   const img = new Image();
   img.onload = () => {
-    wmImg = img; wmLoading = false;
+    wmImages.set(facet, img);
+    if (facetShown() === facet) wmImg = img;
     // Sample a deep-ocean corner so the area outside the map blends with the sea
     // (ClassicUO shows the world surrounded by water — not black corners).
     try {
@@ -605,8 +610,15 @@ function loadWorldmap() {
     } catch (e) { /* tainted canvas etc. → keep default */ }
     if (wmOn) drawWorldmap();
   };
-  img.onerror = () => { wmLoading = false; if (wmOn) setTimeout(loadWorldmap, 1500); }; // 503 while building → retry
-  img.src = "worldmap.png?v=2";
+  const src = "worldmap.png?v=2" + (facet ? "&facet=" + facet : "");
+  // 503 while building → retry. An <img> cannot tell that from a 404, so ask.
+  img.onerror = async () => {
+    const gone = await fetch(src).then((r) => r.status === 404, () => false);
+    if (gone) { wmImages.set(facet, "missing"); if (wmOn) drawWorldmap(); return; }
+    wmImages.delete(facet);
+    if (wmOn) setTimeout(loadWorldmap, 1500);
+  };
+  img.src = src;
 }
 let wmMenuWired = false;
 function openWorldmap() {
@@ -680,7 +692,8 @@ function drawWorldmap() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   // Fill out-of-map area with sea, not black, so the iso diamond's corners blend.
   ctx.fillStyle = wmOcean; ctx.fillRect(0, 0, w, h);
-  if (!wmImg) { ctx.fillStyle = "#9aa0a6"; ctx.font = "14px monospace"; ctx.fillText("rendering world map…", 16, 26); return; }
+  if (!wmImg) { ctx.fillStyle = "#9aa0a6"; ctx.font = "14px monospace"; ctx.fillText(wmImages.get(facetShown()) === "missing" ? "The client files have no such map." : "rendering world map…", 16, 26); return; }
+  const here = mapIsHere(), britannia = facetShown() < 2;
   const px = scene && scene.player ? scene.player.x : 0;
   const py = scene && scene.player ? scene.player.y : 0;
   const [cx, cy] = wmCenterTile();           // free view: not necessarily the player
@@ -706,7 +719,7 @@ function drawWorldmap() {
     wmLabelBoxes.push({ l, r, t, b }); return true;
   };
   // place-name labels (cull off-canvas; fade names when zoomed far out).
-  if (s >= 0.6 && wmOpts.places) {
+  if (s >= 0.6 && wmOpts.places && britannia) {
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.font = "11px ui-monospace, monospace"; ctx.lineWidth = 2.5;
     for (const [lx, ly, name] of PLACES) {
@@ -719,7 +732,7 @@ function drawWorldmap() {
   }
   // points of interest (filtered by enabled category); drawn UNDER the user
   // markers + player dot so those stay on top. Draw-only — never blocks clicks.
-  if (wmOpts.pois && wmPois && wmPois.length) {
+  if (wmOpts.pois && britannia && wmPois && wmPois.length) {
     const showLabels = s >= 1.2;
     ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.font = "10px ui-monospace, monospace";
     for (const p of wmPois) {
@@ -736,9 +749,11 @@ function drawWorldmap() {
       }
     }
   }
+  drawMapFiles(ctx, w, h);
   // user markers: a cyan pin + label, drawn over everything.
   ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.font = "11px ui-monospace, monospace";
   for (const mk of (wmOpts.markers ? wmMarkers : [])) {
+    if ((mk.map ?? facetShown()) !== facetShown()) continue;   // markers from before facets show everywhere
     const [sx, sy] = wmWorldToScreen(mk.x, mk.y, w, h);
     if (sx < -20 || sy < -20 || sx > w + 20 || sy > h + 20) continue;
     ctx.fillStyle = "#39d0ff"; ctx.strokeStyle = "#04121a"; ctx.lineWidth = 1.5;
@@ -753,7 +768,7 @@ function drawWorldmap() {
   // you cannot see and omits the rest, so anyone still in view is already a
   // mobile on the game canvas and never appears here. Drawn under the player dot
   // and over the POI/user markers.
-  const tracked = wmOpts.tracked && scene && scene.tracked;
+  const tracked = here && wmOpts.tracked && scene && scene.tracked;
   if (tracked) {
     const myMap = (scene.facet | 0) || 0;
     ctx.textAlign = "left"; ctx.textBaseline = "middle";
@@ -789,7 +804,7 @@ function drawWorldmap() {
   // — the same dots the minimap draws, on the map that can actually be zoomed
   // out far enough for them to mean something. In-view only: `scene.mobiles` is
   // everything the server has told us about, and there is no other source.
-  if (wmOpts.mobiles) {
+  if (wmOpts.mobiles && here) {
     const meSerial = (scene && scene.player && scene.player.serial) >>> 0;
     for (const mb of ((scene && scene.mobiles) || [])) {
       if ((mb.serial >>> 0) === meSerial) continue;   // the player has their own marker below
@@ -799,7 +814,7 @@ function drawWorldmap() {
       ctx.beginPath(); ctx.arc(sx, sy, 2.5, 0, 7); ctx.fill();
     }
   }
-  drawMapExtras(ctx, w, h);
+  drawMapExtras(ctx, w, h, here);
   // "Go to location…" destination (ClassicUO's aquamarine `_gotoMarker`).
   if (wmGoto) {
     const [gx, gy] = wmWorldToScreen(wmGoto.x, wmGoto.y, w, h);
@@ -812,9 +827,11 @@ function drawWorldmap() {
   }
   // Player marker. Pinned, this is the canvas centre by construction; in free
   // view the player is wherever they actually are, possibly off-screen.
-  const [mx, my] = wmWorldToScreen(px, py, w, h);
-  ctx.fillStyle = "#ff4d4d"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.arc(mx, my, 4, 0, 7); ctx.fill(); ctx.stroke();
+  if (here) {
+    const [mx, my] = wmWorldToScreen(px, py, w, h);
+    ctx.fillStyle = "#ff4d4d"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(mx, my, 4, 0, 7); ctx.fill(); ctx.stroke();
+  }
   // coordinate readouts (player + cursor), ClassicUO-style. Free view adds a
   // third line, because a map that has stopped following you needs to say so —
   // otherwise an unpinned map just looks like one that stopped updating.
@@ -839,7 +856,7 @@ function wmAddMarkerAt(sx, sy, w, h) {
   const [wx, wy] = wmScreenToWorld(sx, sy, w, h);
   const name = window.prompt(`Marker at (${wx}, ${wy}) — name:`, "");
   if (name === null) return;
-  wmMarkers.push({ x: wx, y: wy, name: name.trim() });
+  wmMarkers.push({ x: wx, y: wy, name: name.trim(), map: facetShown() });
   saveMarkers(); drawWorldmap();
 }
 function wmRemoveMarkerNear(sx, sy, w, h) {
@@ -1601,6 +1618,7 @@ function pinHealthBar(serial, x, y) {
   serial = serial >>> 0;
   const existing = pinnedBars.get(serial);
   if (existing) { hbarsEl().appendChild(existing.el); return existing; }
+  if (scene && scene.player && (scene.player.serial >>> 0) === serial) keepOneStatus("bar");
   const pos = (x == null || y == null) ? hbNextTile() : { x, y };
   const el = document.createElement("div");
   el.className = "hb-win";

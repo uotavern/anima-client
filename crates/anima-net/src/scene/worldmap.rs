@@ -19,15 +19,16 @@ pub const WORLDMAP_STEP: u32 = 1;
 /// symmetry but full resolution (1) is used. The caller renders this once and
 /// caches the PNG.
 pub fn render_worldmap(map: &mut MapData, radar: &RadarCol, _step: u32) -> Vec<u8> {
-    let w = MAP_WIDTH as usize;
-    let h = MAP_HEIGHT as usize;
+    let (width, height) = map.size();
+    let w = width as usize;
+    let h = height as usize;
     let mut rgba = vec![0u8; w * h * 4];
     // Parallel per-pixel Z buffer (ClassicUO `allZ`): land Z, raised by the
     // top-most static, then read by the relief pass.
     let mut allz = vec![0i8; w * h];
 
-    let blocks_x = MAP_WIDTH / 8;
-    let blocks_y = MAP_HEIGHT / 8;
+    let blocks_x = width / 8;
+    let blocks_y = height / 8;
     for bx in 0..blocks_x {
         let base_x = (bx * 8) as usize;
         for by in 0..blocks_y {
@@ -92,8 +93,8 @@ pub fn render_worldmap(map: &mut MapData, radar: &RadarCol, _step: u32) -> Vec<u
     }
 
     Image {
-        width: MAP_WIDTH,
-        height: MAP_HEIGHT,
+        width,
+        height,
         rgba,
     }
     .to_png()

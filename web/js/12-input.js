@@ -783,12 +783,14 @@ function findBandage() {
 function bandageSelf() {
   const b = findBandage();
   if (!b) { addSysMessage("You have no bandages."); return; }
+  if (settings.oldBandage) { bandageByCursor(b, scene.player.serial >>> 0); return; }
   sendInput("bandage:" + b);
 }
 function bandageLastTarget() {
   if (!lastTargetInfo || lastTargetInfo.serial == null) { addSysMessage("No last target."); return; }
   const b = findBandage();
   if (!b) { addSysMessage("You have no bandages."); return; }
+  if (settings.oldBandage) { bandageByCursor(b, lastTargetInfo.serial); return; }
   sendInput("bandage:" + b + ":" + lastTargetInfo.serial);
 }
 // ClassicUO MacroType.AttackSelectedTarget. Our own remembered target is the

@@ -339,6 +339,21 @@ const SETTINGS_DEFAULTS = {
   closeGroupAlt: false,        // HoldDownKeyAltToCloseAnchored
   seeThrough: true,            // UseCircleOfTransparency, as our fade
   targetFrame: false,          // UseNewTargetSystem
+  allFont: "game",             // OverrideAllFonts
+  chatFont: "1",               // ChatFont: a unifont number, or "plain" for system text
+  tipFont: "game",             // TooltipFont
+  chatClear: false,            // HideChatGradient
+  smoothPicture: false,        // UseXBR, as the browser's own smoothing
+  maxFps: "45",                // FPS
+  slowIdle: false,             // ReduceFPSWhenInactive
+  topBar: false,               // !TopbarGumpIsDisabled
+  topBarFolded: false,         // TopbarGumpIsMinimized
+  statusShort: false,          // UseOldStatusGump
+  oneStatus: false,            // StatusGumpBarMutuallyExclusive
+  skillGroups: false,          // StandardSkillsGump
+  invitePopup: true,           // PartyInviteGump
+  oldBandage: false,           // BandageSelfOld
+  staminaCheck: false,         // !IgnoreStaminaCheck
   huePartyAura: 0,             // PartyAuraHue
   chatKeys: false,             // ActivateChatAdditionalButtons
   chatStays: false,            // ActivateChatShiftEnterSupport
@@ -412,6 +427,7 @@ let optCat = "audio";
 // `kind`: checkbox | range (0..1, shown ×100) | intRange (real units) | button
 // (a launcher/logout with no setting — its click stays in the existing handler,
 // matched by `cls`).
+const TEXT_FONT_OPTS = [["game", "default"], ["sans", "sans-serif"], ["serif", "serif"], ["round", "rounded"]];
 const OPTIONS = [
   { key: "sfx", kind: "checkbox", cat: "audio", label: "Sound effects", onChange: () => applyAudioSettings() },
   { key: "sfxVol", kind: "range", cat: "audio", label: "SFX volume", onChange: () => applyAudioSettings() },
@@ -452,6 +468,9 @@ const OPTIONS = [
   { key: "objectFading", kind: "checkbox", cat: "video", label: "Fade objects in and out" },
   { key: "seeThrough", kind: "checkbox", cat: "video", label: "See through what hides you" },
   { key: "targetFrame", kind: "checkbox", cat: "video", label: "Frame the current target", onChange: () => markDirty() },
+  { key: "smoothPicture", kind: "checkbox", cat: "video", label: "Smooth picture", onChange: () => applyLook() },
+  { key: "maxFps", kind: "select", cat: "video", label: "Frames per second", opts: [["15", "15"], ["30", "30"], ["45", "45"], ["60", "60"], ["120", "120"]] },
+  { key: "slowIdle", kind: "checkbox", cat: "video", label: "Draw less while inactive" },
   { key: "highlight", kind: "checkbox", cat: "video", label: "Highlight what the mouse is over", onChange: () => clearTargetHighlight() },
   { key: "auraOnMouse", kind: "checkbox", cat: "video", label: "Glow at the target cursor" },
   { key: "wheelZoom", kind: "checkbox", cat: "video", label: "Zoom with the wheel" },
@@ -512,6 +531,15 @@ const OPTIONS = [
   { key: "barsBlack", kind: "checkbox", cat: "interface", label: "Black pinned health bars", onChange: () => applyInterfaceSizes() },
   { key: "chatKeys", kind: "checkbox", cat: "interface", label: "! ; : / \\ , . [ - open chat" },
   { key: "chatStays", kind: "checkbox", cat: "interface", label: "Shift+Enter keeps chat open" },
+  { key: "chatClear", kind: "checkbox", cat: "interface", label: "Clear chat bar", onChange: () => applyLook() },
+  { key: "allFont", kind: "select", cat: "interface", label: "Window text", opts: TEXT_FONT_OPTS, onChange: () => applyLook() },
+  { key: "tipFont", kind: "select", cat: "interface", label: "Tooltip text", opts: TEXT_FONT_OPTS, onChange: () => applyLook() },
+  { key: "chatFont", kind: "select", cat: "interface", label: "Overhead text", opts: [["1", "UO font 1"], ["0", "UO font 0"], ["2", "UO font 2"], ["3", "UO font 3"], ["5", "UO font 5"], ["6", "UO font 6"], ["plain", "plain"]] },
+  { key: "topBar", kind: "checkbox", cat: "interface", label: "Menu bar", onChange: () => applyLook() },
+  { key: "statusShort", kind: "checkbox", cat: "interface", label: "Short status window", onChange: () => applyLook() },
+  { key: "oneStatus", kind: "checkbox", cat: "interface", label: "Status window or own health bar, not both" },
+  { key: "skillGroups", kind: "checkbox", cat: "interface", label: "Group skills", onChange: () => changeSkillGroups(() => {}) },
+  { key: "invitePopup", kind: "checkbox", cat: "interface", label: "Open the party window on an invitation" },
   { key: "guardZones", kind: "checkbox", cat: "interface", label: "Guard-zone lines (R)", onChange: () => updateGuardZones(scene) },
   { key: "debugMove", kind: "checkbox", cat: "interface", label: "Movement debug" },
 
@@ -556,6 +584,8 @@ const OPTIONS = [
   { key: "noHotkeys", kind: "checkbox", cat: "gameplay", label: "No built-in letter shortcuts" },
   { key: "shiftMenu", kind: "checkbox", cat: "gameplay", label: "Context menus need Shift" },
   { key: "castTwice", kind: "checkbox", cat: "gameplay", label: "Screen buttons need a double-click" },
+  { key: "oldBandage", kind: "checkbox", cat: "gameplay", label: "Bandage through the target cursor" },
+  { key: "staminaCheck", kind: "checkbox", cat: "gameplay", label: "Stop at people while tired (Felucca)" },
   { key: "spellMacro", kind: "checkbox", cat: "gameplay", label: "Ctrl+Alt+click a spell to make a macro" },
   { key: "showHouse", kind: "checkbox", cat: "gameplay", label: "Show public house contents", onChange: () => sendInput("publichouse:" + (settings.showHouse ? 1 : 0)) },
   { key: "splitShift", kind: "checkbox", cat: "gameplay", label: "Hold Shift to split stacks" },
@@ -577,6 +607,7 @@ const OPTIONS = [
 
   { kind: "button", cat: "windows", label: "Journal", cls: "opt-journal" },
   { kind: "button", cat: "windows", label: "Save journal to a file", cls: "opt-journalfile" },
+  { kind: "button", cat: "windows", label: "Full screen", cls: "opt-fullscreen" },
   { kind: "button", cat: "windows", label: "Info bar", cls: "opt-infobar" },
   { kind: "button", cat: "windows", label: "Counter bar", cls: "opt-counterbar" },
   { kind: "button", cat: "windows", label: "Ignore list", cls: "opt-ignorelist" },

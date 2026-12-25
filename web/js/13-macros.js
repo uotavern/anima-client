@@ -137,7 +137,8 @@ const MACRO_VERBS = [
   { t: "bandageself", label: "bandage self", text: () => "bandage self",
     run: () => {
       const b = cbFind(BANDAGE_GRAPHIC, null);
-      if (b) sendInput("bandage:" + (b.serial >>> 0) + ":0");
+      if (b && settings.oldBandage) bandageByCursor(b.serial >>> 0, scene.player.serial >>> 0);
+      else if (b) sendInput("bandage:" + (b.serial >>> 0) + ":0");
       else setStatus("No bandages.");
       return 0;
     } },
@@ -1046,6 +1047,7 @@ function setupInput() {
   optBody.addEventListener("click", (e) => {
     if (e.target.closest(".opt-settings-data")) { openPreferencePanel(); return; }
     if (e.target.closest(".opt-journalfile")) { saveJournalFile(); return; }
+    if (e.target.closest(".opt-fullscreen")) { toggleFullscreen(); return; }
     if (e.target.closest(".opt-journal")) { toggleJournal(); return; }
     if (e.target.closest(".opt-infobar")) { toggleInfoBar(); return; }
     if (e.target.closest(".opt-counterbar")) { toggleCounterBar(); return; }
