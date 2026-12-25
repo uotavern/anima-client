@@ -15,6 +15,7 @@ mod config;
 mod credentials;
 mod downloads;
 mod setup;
+mod window;
 use anima_net::launcher::LauncherStore;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::PathBuf;
@@ -90,12 +91,14 @@ fn main() {
                 true,
                 &[&files],
             )?)?;
+            menu.append(&window::menu(app)?)?;
             Ok(menu)
         })
         .on_menu_event(|app, event| {
             if event.id().as_ref() == "game-files" {
                 let _ = setup::open(app);
             }
+            window::on_menu(app, event.id().as_ref());
         })
         .setup(|app| {
             let app_handle = app.handle().clone();
@@ -110,8 +113,14 @@ fn main() {
             std::thread::spawn(move || setup::initialize(app_handle));
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            // Quitting from the menu (Cmd+Q) never asks the window to close.
+            if let tauri::RunEvent::Exit = event {
+                window::remember_open(app);
+            }
+        });
 }
 
 fn launch(app_handle: AppHandle, data_dir: PathBuf) {
@@ -235,6 +244,7 @@ fn launch(app_handle: AppHandle, data_dir: PathBuf) {
         if let Err(e) = app_handle.run_on_main_thread(move || {
             let url = format!("http://127.0.0.1:{port}/");
             let downloads_dir = handle_for_window.path().download_dir().ok();
+            let shape = window::remembered(&handle_for_window);
             let build = WebviewWindowBuilder::new(
                 &handle_for_window,
                 "main",
@@ -268,9 +278,13 @@ fn launch(app_handle: AppHandle, data_dir: PathBuf) {
                 }
             })
             .title("Anima")
-            .inner_size(1280.0, 800.0);
+            .inner_size(shape.width, shape.height)
+            .maximized(shape.maximized)
+            .decorations(!shape.borderless)
+            .resizable(!shape.locked);
             match build.build() {
-                Ok(_) => {
+                Ok(window) => {
+                    window::restore(&handle_for_window, &window, shape);
                     setup::running(&handle_for_window, &window_data_dir);
                     if let Some(window) = handle_for_window.get_webview_window("setup") {
                         // Keep a persistence warning visible until acknowledged.

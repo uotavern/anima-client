@@ -181,6 +181,7 @@ function playBuffer(b, x, y) {
   try { src.start(); } catch (_) { activeSfx.delete(src); }
 }
 function playSfx(id, x, y) {
+  if (document.hidden && !settings.backgroundSound) return;
   if (!soundPlaybackAllowed() || activeSfx.size >= MAX_CONCURRENT_SFX) return;
   const player = scene?.player;
   if (player && (x || y) && Math.max(Math.abs(x - player.x), Math.abs(y - player.y)) >= SFX_MAX_DIST) return;
@@ -237,7 +238,7 @@ function connectSoundStream() {
 
 // Sync the looping background track to scene.music (id or null = stop).
 function updateMusic(s) {
-  const id = s && s.music != null ? (s.music | 0) : null;
+  const id = musicFor(s);   // the scene's track, or a war track (15-profile.js)
   if (id !== curMusicId) {
     curMusicId = id;
     if (id == null) {

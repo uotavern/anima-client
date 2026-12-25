@@ -57,6 +57,20 @@ test("focused buttons keep activation and navigation keys out of game controls",
   ok(ctx.sent.includes("autoattack"), "the canvas retains its game shortcut");
 });
 
+test("Command shortcuts are left to the app", () => {
+  const ctx = macCtx();
+  ctx.run('app.canvas = document.createElement("canvas"); setupInput();');
+  const taken = (code, metaKey) => {
+    const ev = ctx.event("keydown", { code, metaKey, target: ctx.run("app.canvas") });
+    ctx.window.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  };
+  eq(taken("KeyQ", true), false, "Cmd+Q quits");
+  eq(taken("KeyM", true), false, "Cmd+M minimizes");
+  eq(ctx.run("held.size"), 0);
+  eq(taken("KeyQ", false), true, "the plain key is the game's");
+});
+
 test("releasing a movement key over a button still clears the held direction", () => {
   const ctx = macCtx();
   ctx.run('app.canvas = document.createElement("canvas"); setupInput();');

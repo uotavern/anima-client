@@ -148,7 +148,7 @@ function resolveTypedAnimGroup(typ, action, mode, body, atype, mounted) {
       return 0;
   }
 }
-let app, world, entLayer, mobs, overLayer, barLayer, itemLayer, guardLineLayer;
+let app, world, entLayer, mobs, overLayer, barLayer, itemLayer, guardLineLayer, auraLayer;
 let scene = null;
 // Mouse-wheel camera zoom: scales app.stage (world sprites auto-scale as its
 // children); world-anchored HTML/2D-canvas overlays fold camZoom into their
@@ -295,6 +295,102 @@ const SETTINGS_DEFAULTS = {
   dragSelectMod: "shift",      // DragSelectModifierKey: none | ctrl | shift
   dragSelectHumanoids: false,  // DragSelectHumanoidsOnly
   dragSelectHostile: false,    // DragSelectHostileOnly (skips ally/innocent/invulnerable)
+  // ---- ClassicUO profile options; defaults keep this client's behaviour ----
+  aura: "never",               // AuraUnderFeetType: never | war | keys (Ctrl+Shift) | always
+  partyAura: false,            // PartyAura: party members in the party colour
+  targetRange: false,          // ShowTargetRangeIndicator
+  hueParalyzed: true,          // HighlightMobilesByParalize
+  huePoisoned: true,           // HighlightMobilesByPoisoned
+  hueInvulnerable: true,       // HighlightMobilesByInvul
+  hpPercent: false,            // MobileHPType: a percentage above the bar
+  barsWhen: "always",          // MobileHPShowWhen: always | damaged
+  closeBars: "never",          // CloseHealthBarType: never | range | dead
+  deathEffect: true,           // EnableBlackWhiteEffect
+  darkNights: false,           // UseDarkNights
+  customLight: false,          // UseCustomLightLevel
+  lightLevel: 0,               // LightLevel, 0 brightest to 31 darkest
+  buffBar: true, buffTime: true,   // the buff bar and BuffBarTime
+  tipDelay: 0,                 // TooltipDelayBeforeDisplay, ms
+  splitShift: false,           // HoldShiftToSplitStack: Shift splits instead of lifting whole
+  dblclickLoot: false,         // DoubleClickToLootInsideContainers
+  counterAbbrev: false,        // CounterBarDisplayAbbreviatedAmount
+  skillMessages: true, statMessages: true,   // ShowSkillsChangedMessage / ShowStatsChangedMessage
+  ignoreGuild: false, ignoreAlliance: false, // IgnoreGuildMessages / IgnoreAllianceMessages
+  overheadParty: true,         // OverheadPartyMessages
+  fields: "normal",            // FieldsType: normal | static | tile
+  grayFar: true,               // NoColorObjectsOutOfRange
+  saveBars: false,             // SaveHealthbars
+  tipOpacity: 0.94,            // TooltipBackgroundOpacity
+  backgroundSound: true,       // ReproduceSoundsInBackground
+  // ---- second pass; see 15-profile.js ----
+  combatMusic: false,          // EnableCombatMusic
+  lightMin: false,             // LightLevelType 1: the fixed level only brightens
+  coloredLights: true,         // UseColoredLights
+  altLights: false,            // UseAlternativeLights: lights without darkness
+  water: false,                // AnimatedWaterEffect
+  objectFading: true,          // UseObjectsFading
+  highlight: false,            // HighlightGameObjects
+  auraOnMouse: false,          // AuraOnMouse
+  wheelZoom: true, saveZoom: false, zoomReset: false,   // EnableMousewheelScaleZoom / SaveScaleAfterClose / RestoreScaleAfterUnpressCtrl
+  deathBanner: true,           // EnableDeathScreen
+  shotMessage: true,           // !HideScreenshotStoredInMessage
+  altMove: false,              // HoldAltToMoveGumps
+  closeGroup: false,           // CloseAllAnchoredGumpsInGroupWithRightClick
+  closeGroupAlt: false,        // HoldDownKeyAltToCloseAnchored
+  seeThrough: true,            // UseCircleOfTransparency, as our fade
+  targetFrame: false,          // UseNewTargetSystem
+  allFont: "game",             // OverrideAllFonts
+  chatFont: "1",               // ChatFont: a unifont number, or "plain" for system text
+  tipFont: "game",             // TooltipFont
+  chatClear: false,            // HideChatGradient
+  smoothPicture: false,        // UseXBR, as the browser's own smoothing
+  maxFps: "45",                // FPS
+  slowIdle: false,             // ReduceFPSWhenInactive
+  topBar: false,               // !TopbarGumpIsDisabled
+  topBarFolded: false,         // TopbarGumpIsMinimized
+  statusShort: false,          // UseOldStatusGump
+  oneStatus: false,            // StatusGumpBarMutuallyExclusive
+  skillGroups: false,          // StandardSkillsGump
+  invitePopup: true,           // PartyInviteGump
+  oldBandage: false,           // BandageSelfOld
+  staminaCheck: false,         // !IgnoreStaminaCheck
+  smoothBoats: true,           // UseSmoothBoatMovement
+  huePartyAura: 0,             // PartyAuraHue
+  chatKeys: false,             // ActivateChatAdditionalButtons
+  chatStays: false,            // ActivateChatShiftEnterSupport
+  castTwice: false,            // !CastSpellsByOneClick
+  spellMacro: false,           // FastSpellsAssign
+  barsBlack: false,            // CBBlackBGToggled
+  speechDelay: 100, speechScale: true, speechFade: true,   // SpeechDelay / ScaleSpeechDelay / TextFading
+  spellText: "words",          // SpellDisplayFormat: words | name | both
+  spellColors: false,          // EnabledSpellHue
+  hueHarmful: 0x20, hueBeneficial: 0x59, hueNeutral: 0x03B2,   // HarmfulHue / BeneficHue / NeutralHue
+  hueSay: 0x34, hueWhisper: 0x34, hueEmote: 0x34, hueYell: 0x34, hueGuild: 0x34, hueAlliance: 0x34,   // sent with each message
+  // 0 keeps this client's own colour.
+  hueParty: 0, hueInnocent: 0, hueFriend: 0, hueAttackable: 0, hueCriminal: 0, hueEnemy: 0, hueMurderer: 0,
+  hueStatePoison: 0, hueStateParalyzed: 0, hueStateInvul: 0,
+  tipZoom: 100, tipHue: 0,     // TooltipDisplayZoom / TooltipTextHue
+  nameMobiles: false, nameCorpses: false,   // ShowNewMobileNameIncoming / ShowNewCorpseNameIncoming
+  skillStep: 1,                // ShowSkillsChangedDeltaValue, tenths
+  infoLine: false,             // InfoBarHighlightType 1: underline instead of colouring
+  counterSize: 40, counterFrom: 1000, counterFlash: true,   // CounterBarCellSize / AbbreviatedAmount / HighlightOnChange
+  dragSelX: 100, dragSelY: 100, dragSelGroup: false,   // DragSelectStartX / Y / AsAnchor
+  dps: false,                  // ShowDPSWithDamageNumbers
+  noHotkeys: false, noArrows: false, noTab: false, holdTab: false,   // DisableDefaultHotkeys / ArrowBtn / TabBtn, HoldDownKeyTab
+  autoMove: false,             // !DisableAutoMove
+  shiftMenu: false,            // HoldShiftForContext
+  corpseGuard: "both",         // CorpseOpenOptions: none | target | hidden | both
+  corpseSwitch: false,         // GridLootType 2: the body view stays available
+  smoothDoors: false,          // SmoothDoors
+  showHouse: false,            // ShowHouseContent
+  easyGrab: false,             // SallosEasyGrab
+  bagPos: "last",              // OverrideContainerLocation: last | near | corner | own
+  scaleItems: true,            // ScaleItemsInsideContainers
+  relativeDrag: false,         // RelativeDragAndDropItems
+  markBag: false,              // HighlightContainerWhenSelected
+  hueBags: false,              // HueContainerGumps
+  largeBags: false,            // UseLargeContainerGumps
+  packStyle: "default",        // BackpackStyle
 };
 let settings = Object.assign({}, SETTINGS_DEFAULTS);
 let savedSettingsView = null;
@@ -317,6 +413,7 @@ const OPTION_CATEGORIES = [
   { key: "audio", label: "Audio" },
   { key: "video", label: "Video" },
   { key: "interface", label: "Interface" },
+  { key: "colors", label: "Colors" },
   { key: "gameplay", label: "Gameplay" },
   { key: "windows", label: "Windows" },
   { key: "session", label: "Session" },
@@ -331,12 +428,15 @@ let optCat = "audio";
 // `kind`: checkbox | range (0..1, shown ×100) | intRange (real units) | button
 // (a launcher/logout with no setting — its click stays in the existing handler,
 // matched by `cls`).
+const TEXT_FONT_OPTS = [["game", "default"], ["sans", "sans-serif"], ["serif", "serif"], ["round", "rounded"]];
 const OPTIONS = [
   { key: "sfx", kind: "checkbox", cat: "audio", label: "Sound effects", onChange: () => applyAudioSettings() },
   { key: "sfxVol", kind: "range", cat: "audio", label: "SFX volume", onChange: () => applyAudioSettings() },
   { key: "footsteps", kind: "checkbox", cat: "audio", label: "Footstep sounds" },
   { key: "music", kind: "checkbox", cat: "audio", label: "Music", onChange: () => applyAudioSettings() },
   { key: "musicVol", kind: "range", cat: "audio", label: "Music volume", onChange: () => applyAudioSettings() },
+  { key: "backgroundSound", kind: "checkbox", cat: "audio", label: "Sound in background" },
+  { key: "combatMusic", kind: "checkbox", cat: "audio", label: "Combat music in war mode", onChange: () => updateMusic(scene) },
 
   { key: "shadows", kind: "checkbox", cat: "video", label: "Character shadows", onChange: () => rebuildStatics() },
   { key: "shadowsStatics", kind: "checkbox", cat: "video", label: "Tree & rock shadows", onChange: () => rebuildStatics() },
@@ -347,12 +447,75 @@ const OPTIONS = [
   // The light is baked into each tile's vertices when the sprite is built, so
   // changing it has to throw the tile pool away (not the static pool).
   { key: "terrainShadows", kind: "intRange", cat: "video", label: "Terrain shading", min: 5, max: 25, onChange: () => rebuildTiles() },
+  { key: "darkNights", kind: "checkbox", cat: "video", label: "Dark nights" },
+  { key: "customLight", kind: "checkbox", cat: "video", label: "Fixed light level" },
+  { key: "lightLevel", kind: "intRange", cat: "video", label: "…darkness", min: 0, max: 31 },
+  { key: "aura", kind: "select", cat: "video", label: "Aura under feet", onChange: () => markDirty(),
+    opts: [["never", "never"], ["war", "in war mode"], ["keys", "holding Ctrl+Shift"], ["always", "always"]] },
+  { key: "partyAura", kind: "checkbox", cat: "video", label: "…party color" },
+  { key: "fields", kind: "select", cat: "video", label: "Spell fields", onChange: () => rebuildItems(),
+    opts: [["normal", "animated"], ["static", "still"], ["tile", "colored tile"]] },
+  { key: "grayFar", kind: "checkbox", cat: "video", label: "Gray out of view range",
+    onChange: () => { rebuildTiles(); rebuildStatics(); } },
+  { key: "huePoisoned", kind: "checkbox", cat: "video", label: "Tint poisoned" },
+  { key: "hueParalyzed", kind: "checkbox", cat: "video", label: "Tint paralyzed" },
+  { key: "hueInvulnerable", kind: "checkbox", cat: "video", label: "Tint invulnerable" },
+  { key: "deathEffect", kind: "checkbox", cat: "video", label: "Gray screen when dead", onChange: () => updateDeathUI(scene) },
+  { key: "deathBanner", kind: "checkbox", cat: "video", label: "\"You are dead\" banner", onChange: () => updateDeathUI(scene) },
+  { key: "lightMin", kind: "checkbox", cat: "video", label: "Fixed light only brightens" },
+  { key: "coloredLights", kind: "checkbox", cat: "video", label: "Colored lights" },
+  { key: "altLights", kind: "checkbox", cat: "video", label: "Lights without darkness" },
+  { key: "water", kind: "checkbox", cat: "video", label: "Moving water" },
+  { key: "objectFading", kind: "checkbox", cat: "video", label: "Fade objects in and out" },
+  { key: "seeThrough", kind: "checkbox", cat: "video", label: "See through what hides you" },
+  { key: "targetFrame", kind: "checkbox", cat: "video", label: "Frame the current target", onChange: () => markDirty() },
+  { key: "smoothBoats", kind: "checkbox", cat: "video", label: "Glide boats between tiles", onChange: () => { if (!settings.smoothBoats) boatGlides.clear(); } },
+  { key: "smoothPicture", kind: "checkbox", cat: "video", label: "Smooth picture", onChange: () => applyLook() },
+  { key: "maxFps", kind: "select", cat: "video", label: "Frames per second", opts: [["15", "15"], ["30", "30"], ["45", "45"], ["60", "60"], ["120", "120"]] },
+  { key: "slowIdle", kind: "checkbox", cat: "video", label: "Draw less while inactive" },
+  { key: "highlight", kind: "checkbox", cat: "video", label: "Highlight what the mouse is over", onChange: () => clearTargetHighlight() },
+  { key: "auraOnMouse", kind: "checkbox", cat: "video", label: "Glow at the target cursor" },
+  { key: "wheelZoom", kind: "checkbox", cat: "video", label: "Zoom with the wheel" },
+  { key: "saveZoom", kind: "checkbox", cat: "video", label: "Remember zoom", onChange: () => rememberZoom() },
+  { key: "zoomReset", kind: "checkbox", cat: "video", label: "Releasing Ctrl resets zoom" },
+  { key: "shotMessage", kind: "checkbox", cat: "video", label: "Say when a screenshot is saved" },
 
   { key: "tooltips", kind: "checkbox", cat: "interface", label: "Item tooltips (OPL)",
     onChange: () => { if (!settings.tooltips) { tipSerial = null; hideTip(); } } },
+  { key: "tipDelay", kind: "intRange", cat: "interface", label: "Tooltip delay (ms)", min: 0, max: 1000 },
+  { key: "tipOpacity", kind: "range", cat: "interface", label: "Tooltip opacity", onChange: () => applyTipOpacity() },
+  { key: "tipZoom", kind: "intRange", cat: "interface", label: "Tooltip size %", min: 100, max: 200, onChange: () => applyInterfaceSizes() },
+  { key: "tipHue", kind: "hue", cat: "colors", label: "Tooltip text" },
   { key: "names", kind: "checkbox", cat: "interface", label: "Overhead names" },
   { key: "bars", kind: "checkbox", cat: "interface", label: "HP bars" },
+  { key: "barsWhen", kind: "select", cat: "interface", label: "…show", opts: [["always", "always"], ["damaged", "when damaged"]] },
+  { key: "hpPercent", kind: "checkbox", cat: "interface", label: "HP percentage" },
+  { key: "closeBars", kind: "select", cat: "interface", label: "Close pinned bars",
+    opts: [["never", "never"], ["range", "out of range"], ["dead", "when dead"]] },
+  { key: "saveBars", kind: "checkbox", cat: "interface", label: "Remember pinned bars", onChange: () => saveHealthBars() },
+  { key: "buffBar", kind: "checkbox", cat: "interface", label: "Buff bar", onChange: () => refreshBuffs(scene) },
+  { key: "buffTime", kind: "checkbox", cat: "interface", label: "Buff timers", onChange: () => refreshBuffs(scene) },
+  { key: "targetRange", kind: "checkbox", cat: "interface", label: "Distance at target cursor" },
+  { key: "counterAbbrev", kind: "checkbox", cat: "interface", label: "Shorten counter amounts (1.2K)", onChange: () => refreshCounterBar(true) },
+  { key: "counterFrom", kind: "intRange", cat: "interface", label: "…from", min: 1000, max: 60000, onChange: () => refreshCounterBar(true) },
+  { key: "counterSize", kind: "intRange", cat: "interface", label: "Counter cell size", min: 30, max: 80, onChange: () => applyInterfaceSizes() },
+  { key: "counterFlash", kind: "checkbox", cat: "interface", label: "Flash changed counters" },
+  { key: "skillMessages", kind: "checkbox", cat: "interface", label: "Skill change messages" },
+  { key: "statMessages", kind: "checkbox", cat: "interface", label: "Stat change messages" },
+  { key: "skillStep", kind: "intRange", cat: "interface", label: "Smallest skill change shown (tenths)", min: 1, max: 50 },
+  { key: "ignoreGuild", kind: "checkbox", cat: "interface", label: "Hide guild chat", onChange: () => invalidateJournal() },
+  { key: "ignoreAlliance", kind: "checkbox", cat: "interface", label: "Hide alliance chat", onChange: () => invalidateJournal() },
+  { key: "overheadParty", kind: "checkbox", cat: "interface", label: "Party chat overhead" },
+  { key: "speechDelay", kind: "intRange", cat: "interface", label: "Overhead text time %", min: 25, max: 400 },
+  { key: "speechScale", kind: "checkbox", cat: "interface", label: "…longer for long lines" },
+  { key: "speechFade", kind: "checkbox", cat: "interface", label: "…fades out" },
+  { key: "spellText", kind: "select", cat: "interface", label: "Spell words show", onChange: () => invalidateJournal(),
+    opts: [["words", "power words"], ["name", "spell name"], ["both", "words and name"]] },
+  { key: "nameMobiles", kind: "checkbox", cat: "interface", label: "Show names of arrivals" },
+  { key: "nameCorpses", kind: "checkbox", cat: "interface", label: "Show names of new corpses" },
   { key: "damage", kind: "checkbox", cat: "interface", label: "Damage numbers" },
+  { key: "dps", kind: "checkbox", cat: "interface", label: "…with damage per second" },
+  { key: "infoLine", kind: "checkbox", cat: "interface", label: "Info bar: underline, not color", onChange: () => refreshInfoBar(scene, true) },
   { key: "namePlates", kind: "checkbox", cat: "interface", label: "Name plates stay on" },
   { key: "plateFilter", kind: "select", cat: "interface", label: "Name plates show",
     opts: [["all", "everything"], ["mobiles", "mobiles only"], ["items", "items only"], ["mobcorpses", "mobiles + corpses"]] },
@@ -361,23 +524,92 @@ const OPTIONS = [
     opts: [["none", "none"], ["ctrl", "Ctrl"], ["shift", "Shift"]] },
   { key: "dragSelectHumanoids", kind: "checkbox", cat: "interface", label: "…humanoids only" },
   { key: "dragSelectHostile", kind: "checkbox", cat: "interface", label: "…hostiles only" },
+  { key: "dragSelX", kind: "intRange", cat: "interface", label: "…bars start at x", min: 0, max: 1600 },
+  { key: "dragSelY", kind: "intRange", cat: "interface", label: "…bars start at y", min: 0, max: 1000 },
+  { key: "dragSelGroup", kind: "checkbox", cat: "interface", label: "…bars join as a group" },
+  { key: "altMove", kind: "checkbox", cat: "interface", label: "Hold Alt to move windows" },
+  { key: "closeGroup", kind: "checkbox", cat: "interface", label: "Right-click closes a joined group" },
+  { key: "closeGroupAlt", kind: "checkbox", cat: "interface", label: "…only with Alt held" },
+  { key: "barsBlack", kind: "checkbox", cat: "interface", label: "Black pinned health bars", onChange: () => applyInterfaceSizes() },
+  { key: "chatKeys", kind: "checkbox", cat: "interface", label: "! ; : / \\ , . [ - open chat" },
+  { key: "chatStays", kind: "checkbox", cat: "interface", label: "Shift+Enter keeps chat open" },
+  { key: "chatClear", kind: "checkbox", cat: "interface", label: "Clear chat bar", onChange: () => applyLook() },
+  { key: "allFont", kind: "select", cat: "interface", label: "Window text", opts: TEXT_FONT_OPTS, onChange: () => applyLook() },
+  { key: "tipFont", kind: "select", cat: "interface", label: "Tooltip text", opts: TEXT_FONT_OPTS, onChange: () => applyLook() },
+  { key: "chatFont", kind: "select", cat: "interface", label: "Overhead text", opts: [["1", "UO font 1"], ["0", "UO font 0"], ["2", "UO font 2"], ["3", "UO font 3"], ["5", "UO font 5"], ["6", "UO font 6"], ["plain", "plain"]] },
+  { key: "topBar", kind: "checkbox", cat: "interface", label: "Menu bar", onChange: () => applyLook() },
+  { key: "statusShort", kind: "checkbox", cat: "interface", label: "Short status window", onChange: () => applyLook() },
+  { key: "oneStatus", kind: "checkbox", cat: "interface", label: "Status window or own health bar, not both" },
+  { key: "skillGroups", kind: "checkbox", cat: "interface", label: "Group skills", onChange: () => changeSkillGroups(() => {}) },
+  { key: "invitePopup", kind: "checkbox", cat: "interface", label: "Open the party window on an invitation" },
   { key: "guardZones", kind: "checkbox", cat: "interface", label: "Guard-zone lines (R)", onChange: () => updateGuardZones(scene) },
   { key: "debugMove", kind: "checkbox", cat: "interface", label: "Movement debug" },
 
+  { key: "hueSay", kind: "hue", cat: "colors", label: "Speech", onChange: () => sendSpeechHue("say") },
+  { key: "hueWhisper", kind: "hue", cat: "colors", label: "Whisper", onChange: () => sendSpeechHue("whisper") },
+  { key: "hueEmote", kind: "hue", cat: "colors", label: "Emote", onChange: () => sendSpeechHue("emote") },
+  { key: "hueYell", kind: "hue", cat: "colors", label: "Yell", onChange: () => sendSpeechHue("yell") },
+  { key: "hueGuild", kind: "hue", cat: "colors", label: "Guild chat", onChange: () => sendSpeechHue("guild") },
+  { key: "hueAlliance", kind: "hue", cat: "colors", label: "Alliance chat", onChange: () => sendSpeechHue("alliance") },
+  { key: "hueParty", kind: "hue", cat: "colors", label: "Party chat", onChange: () => invalidateJournal() },
+  { key: "hueInnocent", kind: "hue", cat: "colors", label: "Innocent" },
+  { key: "hueFriend", kind: "hue", cat: "colors", label: "Friend" },
+  { key: "hueAttackable", kind: "hue", cat: "colors", label: "Attackable" },
+  { key: "hueCriminal", kind: "hue", cat: "colors", label: "Criminal" },
+  { key: "hueEnemy", kind: "hue", cat: "colors", label: "Enemy" },
+  { key: "hueMurderer", kind: "hue", cat: "colors", label: "Murderer" },
+  { key: "hueStatePoison", kind: "hue", cat: "colors", label: "Poisoned tint" },
+  { key: "hueStateParalyzed", kind: "hue", cat: "colors", label: "Paralyzed tint" },
+  { key: "hueStateInvul", kind: "hue", cat: "colors", label: "Invulnerable tint" },
+  { key: "huePartyAura", kind: "hue", cat: "colors", label: "Party aura" },
+  { key: "spellColors", kind: "checkbox", cat: "colors", label: "Color spell words by kind", onChange: () => invalidateJournal() },
+  { key: "hueHarmful", kind: "hue", cat: "colors", label: "…harmful", onChange: () => invalidateJournal() },
+  { key: "hueBeneficial", kind: "hue", cat: "colors", label: "…beneficial", onChange: () => invalidateJournal() },
+  { key: "hueNeutral", kind: "hue", cat: "colors", label: "…neutral", onChange: () => invalidateJournal() },
+
   { key: "abilities", kind: "checkbox", cat: "gameplay", label: "Weapon abilities", onChange: () => refreshAbilities(true) },
   { key: "autoOpenDoors", kind: "checkbox", cat: "gameplay", label: "Auto-open doors" },
+  { key: "smoothDoors", kind: "checkbox", cat: "gameplay", label: "…without stopping" },
   { key: "autoOpenCorpses", kind: "checkbox", cat: "gameplay", label: "Auto-open corpses" },
   { key: "autoOpenCorpseRange", kind: "intRange", cat: "gameplay", label: "…within tiles", min: 1, max: 5 },
   { key: "skipEmptyCorpse", kind: "checkbox", cat: "gameplay", label: "…skip empty ones", onChange: () => refreshOpenContainers() },
+  { key: "corpseGuard", kind: "select", cat: "gameplay", label: "…never while",
+    opts: [["both", "targeting or hidden"], ["target", "targeting"], ["hidden", "hidden"], ["none", "(always open)"]] },
   { key: "criminalQuery", kind: "checkbox", cat: "gameplay", label: "Confirm criminal actions" },
   { key: "beneficialCriminalQuery", kind: "checkbox", cat: "gameplay", label: "…and helping criminals" },
   { key: "alwaysRun", kind: "checkbox", cat: "gameplay", label: "Always run" },
   { key: "alwaysRunUnlessHidden", kind: "checkbox", cat: "gameplay", label: "Walk while hidden" },
+  { key: "autoMove", kind: "checkbox", cat: "gameplay", label: "Right then left click keeps walking" },
+  { key: "holdTab", kind: "checkbox", cat: "gameplay", label: "War mode only while Tab is held" },
+  { key: "noTab", kind: "checkbox", cat: "gameplay", label: "Ignore Tab" },
+  { key: "noArrows", kind: "checkbox", cat: "gameplay", label: "Ignore arrow keys" },
+  { key: "noHotkeys", kind: "checkbox", cat: "gameplay", label: "No built-in letter shortcuts" },
+  { key: "shiftMenu", kind: "checkbox", cat: "gameplay", label: "Context menus need Shift" },
+  { key: "castTwice", kind: "checkbox", cat: "gameplay", label: "Screen buttons need a double-click" },
+  { key: "oldBandage", kind: "checkbox", cat: "gameplay", label: "Bandage through the target cursor" },
+  { key: "staminaCheck", kind: "checkbox", cat: "gameplay", label: "Stop at people while tired (Felucca)" },
+  { key: "spellMacro", kind: "checkbox", cat: "gameplay", label: "Ctrl+Alt+click a spell to make a macro" },
+  { key: "showHouse", kind: "checkbox", cat: "gameplay", label: "Show public house contents", onChange: () => sendInput("publichouse:" + (settings.showHouse ? 1 : 0)) },
+  { key: "splitShift", kind: "checkbox", cat: "gameplay", label: "Hold Shift to split stacks" },
+  { key: "dblclickLoot", kind: "checkbox", cat: "gameplay", label: "Double-click loots from containers" },
+  { key: "easyGrab", kind: "checkbox", cat: "gameplay", label: "Drag across an item to lift it" },
+  { key: "relativeDrag", kind: "checkbox", cat: "gameplay", label: "Hold items where they were grabbed" },
   { key: "gridLoot", kind: "checkbox", cat: "gameplay", label: "Click-to-loot corpses", onChange: () => refreshOpenContainers() },
+  { key: "corpseSwitch", kind: "checkbox", cat: "gameplay", label: "…with a button for the body view", onChange: () => refreshOpenContainers() },
   { key: "gridContainers", kind: "checkbox", cat: "gameplay", label: "Grid container view", onChange: () => refreshOpenContainers() },
   { key: "containerScale", kind: "intRange", cat: "gameplay", label: "Container scale %", min: 50, max: 200, onChange: () => refreshOpenContainers() },
+  { key: "scaleItems", kind: "checkbox", cat: "gameplay", label: "…items too", onChange: () => refreshOpenContainers() },
+  { key: "bagPos", kind: "select", cat: "gameplay", label: "Containers open",
+    opts: [["last", "where the last one was"], ["near", "beside the item"], ["corner", "top right"], ["own", "each in its own place"]] },
+  { key: "markBag", kind: "checkbox", cat: "gameplay", label: "Mark the bag a window belongs to" },
+  { key: "hueBags", kind: "checkbox", cat: "gameplay", label: "Dye container windows", onChange: () => refreshOpenContainers() },
+  { key: "largeBags", kind: "checkbox", cat: "gameplay", label: "Large container art", onChange: () => refreshOpenContainers() },
+  { key: "packStyle", kind: "select", cat: "gameplay", label: "Backpack art", onChange: () => refreshOpenContainers(),
+    opts: [["default", "default"], ["suede", "suede"], ["polar", "polar bear"], ["ghoul", "ghoul skin"]] },
 
   { kind: "button", cat: "windows", label: "Journal", cls: "opt-journal" },
+  { kind: "button", cat: "windows", label: "Save journal to a file", cls: "opt-journalfile" },
+  { kind: "button", cat: "windows", label: "Full screen", cls: "opt-fullscreen" },
   { kind: "button", cat: "windows", label: "Info bar", cls: "opt-infobar" },
   { kind: "button", cat: "windows", label: "Counter bar", cls: "opt-counterbar" },
   { kind: "button", cat: "windows", label: "Ignore list", cls: "opt-ignorelist" },
@@ -385,6 +617,7 @@ const OPTIONS = [
   { kind: "button", cat: "windows", label: "Racial abilities", cls: "opt-racialbook" },
   { kind: "button", cat: "windows", label: "Network", cls: "opt-netstats" },
   { kind: "button", cat: "windows", label: "Inspector", cls: "opt-inspector" },
+  { kind: "button", cat: "windows", label: "About", cls: "opt-about" },
 ];
 preferenceStorage.json(SETTINGS_KEY, value => {
   if (!prefObject(value)) return null;
@@ -397,6 +630,7 @@ preferenceStorage.json(SETTINGS_KEY, value => {
     const valid = option.kind === "checkbox" ? typeof v === "boolean"
       : option.kind === "range" ? prefNumber(v, 0, 1)
       : option.kind === "intRange" ? prefInteger(v, option.min, option.max)
+      : option.kind === "hue" ? prefInteger(v, 0, 3000)
       : option.kind === "select" && option.opts.some(([choice]) => choice === v);
     if (!valid) delete clean[key];
   }
@@ -441,12 +675,17 @@ function renderOptions() {
     + `<select id="opt-${o.key}" data-k="${o.key}" class="opt-sel">`
     + o.opts.map(([v, t]) => `<option value="${v}"${settings[o.key] === v ? " selected" : ""}>${t}</option>`).join("")
     + `</select></div>`;
+  // A UO hue number, with what it looks like. 0 = the client's own colour.
+  const hue = (o) => `<div class="opt-row"><label for="opt-${o.key}">${o.label}</label>`
+    + `<span class="opt-hue-sw" data-for="${o.key}"></span>`
+    + `<input type="number" id="opt-${o.key}" data-k="${o.key}" class="opt-hue" min="0" max="3000" value="${settings[o.key] | 0}"></div>`;
   const btn = (o) => `<label class="opt-row"><button type="button" class="dlg-btn ${o.cls}">${o.label}</button></label>`;
   let html = OPTIONS.filter((o) => o.cat === optCat).map((o) => {
     if (o.kind === "checkbox") return cb(o);
     if (o.kind === "range") return sl(o);
     if (o.kind === "intRange") return sli(o);
     if (o.kind === "select") return sel(o);
+    if (o.kind === "hue") return hue(o);
     return btn(o);
   }).join("");
   // Logout keeps its own rendering: it is the one control whose LABEL changes

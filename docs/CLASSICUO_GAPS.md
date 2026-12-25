@@ -744,7 +744,7 @@ The receive side is generally complete; there is no way to *act*.
 
 Closed 2026-08-23 (AlwaysRun): ClassicUO `AlwaysRun` / `AlwaysRunUnlessHidden` are now Options (default off / on). Keyboard walk runs without Shift when Always run is set, unless the player is hidden and Walk while hidden is on. Mouse-steer still uses distance-to-run.
 
-Remaining ClassicUO Options / visual QoL (not protocol holes): AutoOpenCorpses, SmoothDoors, NameOverHeadHandler Ctrl+Shift filters, aura under feet, drag-select health bars, anchored gump groups, MacroButtonGump on the hotbar. Circle of Transparency is a deliberate occupancy-fade instead (`06-movement.js`). Screenshot / Credits / LocationGo are client chrome.
+Options / visual QoL (not protocol holes): aura under feet, anchored button and health-bar groups, macro buttons and screenshots are closed; see "Macros and profile options (2026-12-25)" at the end. Circle of Transparency is a deliberate occupancy-fade instead (`06-movement.js`).
 
 ---
 
@@ -2406,3 +2406,134 @@ does not run for it — so there is nothing on screen to measure the veil under.
 The light pass itself is covered head-lessly, which is where the timing and the
 `/iteminfo` gating are actually pinned; the live check would only add "and it
 looks right".
+
+## Macros and profile options (2026-12-25)
+
+Compared `MacroManager.cs` (`MacroType`), `World.cs` (`FindNearest`/`FindNext`),
+`AuraManager.cs`, `AnchorManager.cs` and `Profile.cs` with the renderer. New code
+is in `web/js/14-actions.js`; tests are in `web/test/actions.test.js`.
+
+**Closed — macros:** speak as whisper/yell/party/guild/alliance; repeat last
+spell/skill/object; select next/previous/nearest (hostile, party, follower, item,
+any mobile); attack, use or target the selection; target self; bandage last
+target; arm/disarm either hand; use the item in hand; all eight potions; walk a
+step; grab and set the grab container; use a counter-bar slot; zoom; view range
+(0xC8); aura; buff bar; close idle health bars, corpses or windows; screenshot;
+log out; seven more windows under "open window".
+
+**Closed — screen and options:** macro buttons; snapping and moving buttons or
+health bars as a group (Alt pulls one out); remembered and self-closing health
+bars; HP percentage; aura; state tints; still or tiled spell fields; fixed light
+and dark nights; distance at the target cursor; tooltip delay and opacity; Shift
+to split; double-click looting; short counter amounts; message switches;
+background sound.
+
+**Differences to know about:**
+- Next/previous steps by serial. ClassicUO walks a dictionary; our scene order
+  can change between polls and would bounce between two mobiles.
+- Followers come from the 0x11 name-change flag, which the server sends only in a
+  status reply. A follower search asks for those first and waits up to 0.5 s. A
+  GM may rename anything, so on a staff account every mobile counts as a follower.
+- "Close windows" leaves server dialogs open: closing one is an answer.
+- Screenshots hold the game canvas, without windows or name labels.
+
+**Fixed on the way:** each `/input` command is its own request, so a drop or equip
+could arrive before its pickup. The server then ignored it and left the item in
+the player's hand, invisible. Item moves now wait for the previous one. Looting a
+pile also took one item instead of all of them.
+
+### Second pass (2026-12-25)
+
+A property-by-property reading of `Profile.cs` and `MacroType` found more than the
+first pass had listed. New code is in `web/js/15-profile.js`; tests are in
+`web/test/profile.test.js`. Every option starts at what this client did before.
+
+**Closed — macros:** paste into chat; close one named window; next last target;
+view range up/down/max/min/default; gray-out toggle; see-through and target frame
+toggles; look
+toward or away from the mouse while the key is held; best potion of a kind and the
+special items (stones, apple, petals, smoke bomb, trapped box); open a given
+spellbook; save the journal.
+
+**Closed — options:**
+- Colors: speech, whisper, emote, yell, guild and alliance (`SpeechHue`, sent with
+  the message); party, notoriety, state tints, party aura, tooltip text; spell
+  words by kind.
+- Text: overhead time, scaling and fading; spell words as name or both; names of
+  arriving mobiles and corpses; smallest skill change; damage per second.
+- Picture: moving water; alternative and uncolored lights; a fixed light that only
+  brightens; object fading; see-through; a frame around the current target;
+  highlight and glow under the mouse;
+  "You are dead" banner; wheel zoom, remembered zoom, Ctrl reset.
+- Keys: war mode while Tab is held; Tab, arrows or letter shortcuts off; keep
+  walking after right+left click; Shift for context menus; chat opened by `[` and
+  similar keys; Shift+Enter keeps chat open; buttons on double-click; a macro from a
+  spell with Ctrl+Alt+click.
+- Windows: Alt to move; close a joined group; counter cell size, threshold and
+  flash; info bar underline; drag-select start and grouping; black health bars.
+- Containers: where they open; unscaled items; hold items where grabbed; mark the
+  bag; dyed, large and alternative backpack art; body view beside the loot grid.
+- World: doors without stopping; corpse-opening limits; lifting an item the drag
+  crosses; public house contents (0xFB); combat music.
+- World map: sextant, grid, own name and health, member names and health, where you
+  died, answering a target cursor.
+
+**Differences to know about:**
+- The journal is written when asked, not continuously; a page cannot append to a
+  file. Up to 20,000 lines of the session are kept for it.
+- "Without stopping" sends the door request 80 ms before the step. The server
+  still decides; if it refuses, the step is corrected like any other.
+- The loot grid and the body share one window with a button between them, where
+  ClassicUO's `GridLootType` 2 opens two.
+- "Hold items where grabbed" applies to items in windows, not on the ground.
+- Best potions are ranked by name, so English item names are assumed.
+- Sextant readings also show on a 6144-wide Britannia, where ClassicUO hides them.
+- ClassicUO's DPS never drops old hits (its window test is inverted). Ours uses
+  the 15 seconds it meant to.
+
+### Third pass (2026-12-25)
+
+The options first set aside as "other looks" or "the browser's job", in
+`web/js/16-extras.js` and `crates/anima-desktop/src/window.rs`.
+
+**Closed:**
+- Fonts for windows, tooltips and overhead text; clear chat bar; menu bar that
+  folds; short status window; status window or own health bar, not both.
+- Skill groups from `skillgrp.mul`, or ClassicUO's defaults without it: fold, rename, add, delete, and
+  right-click a skill to move it.
+- Frames per second, a slower rate while inactive, full screen, smooth picture.
+- Minimize and restore macros.
+- World map: every facet, marker files (`.csv`, `.usr`, UOAM `.map`, Ultima Mapper
+  `.xml`), `.zones.json` files, houses and boats seen this session.
+- Boats that jump instead of gliding; an About window.
+- Party invitations as a message only; bandages through the target cursor;
+  stopping at people while tired on Felucca (`!IgnoreStaminaCheck`).
+- Desktop app, "Game window" menu: full screen, no border, locked size. Size and
+  place are remembered. It is a native menu because the game page is given no
+  native commands.
+
+**Fixed on the way:**
+- The world map drew Felucca wherever the player was. It now follows the facet.
+- "Each in its own place" never remembered a container: the saved-value check
+  refused every serial above 65535.
+- Things left out of range stayed in the world for the whole session. The server
+  sends no delete for them; `World::forget_distant` now drops them, as
+  ClassicUO's `World.Update` does.
+- Stopping at people while tired did nothing at first: it was in the standing
+  height, whose failure falls back to the server's hint. It is in `canWalk` now.
+- The desktop window saved the full-screen size as its ordinary size, and saved
+  nothing when quit from the menu.
+- On a Mac, Cmd+Q and Cmd+M were taken as the game's Q and M keys.
+
+**Differences to know about:**
+- Smooth picture is the browser's own filter, not the xBR shader.
+- Marker icons are not drawn; each marker is a dot in its color.
+- Markers made before this pass have no facet and show on every one.
+
+**Not done, and why:**
+- Click-to-walk (`EnablePathfind`, `UseShiftToPathfind`): removed here on request.
+- `EnableCaveBorder`, `EnableStatReport`, `EnableSkillReport`, `ToggleCaveTiles`,
+  `UseKrEquipUnequipPacket`, `SmoothMovements`: ClassicUO stores them but nothing
+  reads them, so there is no behavior to copy.
+- Razor and other assistant plugins: they need a .NET runtime and access to the
+  game's packets. Left out by decision on 2026-12-25.

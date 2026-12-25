@@ -37,6 +37,7 @@ function makeDraggable(win, handle, onMove) {
     if (e.target.closest && e.target.closest(".cont-item")) return;
     e.preventDefault();
     bringToFront(win);
+    if (settings.altMove && !e.altKey) return;
     const r = win.getBoundingClientRect();
     const dx = e.clientX - r.left, dy = e.clientY - r.top;
     const move = (ev) => {
@@ -877,6 +878,7 @@ async function loadSkillInfo() {
     skillInfo = new Map(arr.map((s) => [s.id | 0, s]));
     USABLE_SKILLS.clear();
     for (const s of arr) if (s.use) USABLE_SKILLS.add(s.id | 0);
+    useFileSkillGroups(arr);
   } catch (e) { /* keep the hardcoded table */ }
 }
 loadSkillInfo();
@@ -900,7 +902,7 @@ function toggleStatus() {
   statusOn = !statusOn;
   const el = document.getElementById("statusbar");
   el.classList.toggle("on", statusOn);
-  if (statusOn) { bringToFront(el); refreshStatus(scene); }
+  if (statusOn) { bringToFront(el); refreshStatus(scene); keepOneStatus("sheet"); }
 }
 function closeStatus() {
   statusOn = false;
@@ -1009,7 +1011,8 @@ function checkSkillGains(s) {
     if (b !== prev) {
       const delta = (Math.abs(b - prev) / 10).toFixed(1);
       const verb = b > prev ? "increased" : "decreased";
-      addSysMessage(`Your skill in ${skillName(id)} has ${verb} by ${delta}.`);
+      if (Math.abs(b - prev) < settings.skillStep) continue;   // ShowSkillsChangedDeltaValue
+      if (settings.skillMessages) addSysMessage(`Your skill in ${skillName(id)} has ${verb} by ${delta}.`);
       prevSkillBase.set(id, b);
     }
   }
@@ -1063,7 +1066,10 @@ function refreshSkills() {
     return d * ((a.b | 0) - (b.b | 0)); // base
   };
   const rows = (arr) => arr.slice().sort(cmp).map(skillRowHtml).join("");
-  if (aos) {
+  if (settings.skillGroups) {
+    wireSkillGroups();
+    list.innerHTML = skillGroupsHtml(skills, rows);
+  } else if (aos) {
     // Group T2A vs AOS+ skills, each sorted.
     const t2a = skills.filter((s) => (s.id | 0) < AOS_SKILL_MIN);
     const aosk = skills.filter((s) => (s.id | 0) >= AOS_SKILL_MIN);
@@ -1132,26 +1138,7 @@ function makeSkillButton(id, x, y) {
   el.style.left = x + "px"; el.style.top = y + "px";
   el.innerHTML = `<span class="sg-name">${skillName(id)}</span><span class="sg-close gump-close">✕</span>`;
   // click vs drag: a stationary press uses the skill; a drag repositions it.
-  el.addEventListener("mousedown", (e) => {
-    if (e.target.classList.contains("sg-close")) return;
-    e.preventDefault();
-    bringToFront(el);
-    const r = el.getBoundingClientRect();
-    const ox = e.clientX - r.left, oy = e.clientY - r.top;
-    const dx0 = e.clientX, dy0 = e.clientY;
-    let moved = false;
-    const move = (ev) => {
-      if (Math.abs(ev.clientX - dx0) > 3 || Math.abs(ev.clientY - dy0) > 3) moved = true;
-      el.style.left = Math.max(0, Math.min(window.innerWidth - 40, ev.clientX - ox)) + "px";
-      el.style.top = Math.max(0, Math.min(window.innerHeight - 20, ev.clientY - oy)) + "px";
-    };
-    const up = () => {
-      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
-      if (moved) { saveSkillButtons(); }
-      else { sendInput("useskill:" + id); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 160); }
-    };
-    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
-  });
+  dragFloating(el, el, FLOAT_BUTTONS, saveFloatingButtons, () => { sendInput("useskill:" + id); flashButton(el); });
   el.querySelector(".sg-close").addEventListener("click", () => { el.remove(); saveSkillButtons(); });
   document.body.appendChild(el);
   return el;
@@ -1197,24 +1184,7 @@ function makeSpellButton(id, icon, name, x, y) {
   el.innerHTML = `<img class="spell-gump-ic" src="gump/${icon | 0}.png" alt="" crossorigin="anonymous"`
     + ` onerror="this.style.visibility='hidden'"><span class="sg-close gump-close">✕</span>`;
   // Stationary press = cast; a drag repositions it (same model as skill buttons).
-  el.addEventListener("mousedown", (e) => {
-    if (e.target.classList.contains("sg-close")) return;
-    e.preventDefault(); bringToFront(el);
-    const r = el.getBoundingClientRect();
-    const ox = e.clientX - r.left, oy = e.clientY - r.top, dx0 = e.clientX, dy0 = e.clientY;
-    let moved = false;
-    const move = (ev) => {
-      if (Math.abs(ev.clientX - dx0) > 3 || Math.abs(ev.clientY - dy0) > 3) moved = true;
-      el.style.left = Math.max(0, Math.min(window.innerWidth - 40, ev.clientX - ox)) + "px";
-      el.style.top = Math.max(0, Math.min(window.innerHeight - 20, ev.clientY - oy)) + "px";
-    };
-    const up = () => {
-      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
-      if (moved) saveSpellButtons();
-      else { castSpell(id | 0); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 160); }
-    };
-    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
-  });
+  dragFloating(el, el, FLOAT_BUTTONS, saveFloatingButtons, () => { if (!buttonReady(el)) return; castSpell(id | 0); flashButton(el); });
   el.querySelector(".sg-close").addEventListener("click", () => { el.remove(); saveSpellButtons(); });
   document.body.appendChild(el);
   return el;
@@ -1321,11 +1291,17 @@ function partyMemberInView(serial) {
 // What is left is honest: the row is DIMMED to say the reading is old, and 0xF0
 // still tells us where they are, which is the part UO does make available.
 
+let inviteSeen = 0;
 function refreshParty() {
   const party = (scene && scene.party) || { leader: 0, members: [], invite: 0 };
   const invite = party.invite | 0;
   // Auto-open the panel when an invite arrives so the prompt is never missed.
-  if (invite && !partyOn) {
+  if (invite && !partyOn && invite !== inviteSeen) {
+    if (!settings.invitePopup) addSysMessage("You are invited to a party. Open the party window to answer.");
+  }
+  const announce = invite !== inviteSeen;
+  inviteSeen = invite;
+  if (invite && !partyOn && announce && settings.invitePopup) {
     partyOn = true;
     document.getElementById("party").classList.add("on");
   }

@@ -12,6 +12,9 @@ browser/profile and persist through reloads.
 4. **On/Off** disables a binding without deleting it. Search matches names, keys
    and action descriptions. **Back up / restore** opens the existing settings
    export/import panel, including macros.
+   **⧉** shows or hides an on-screen button for the macro. Drag it anywhere; dropped
+   beside another button it lines up, and the group then moves together. Hold Alt
+   to pull one out.
 5. Close the window and return focus to the game to use the key. Form controls
    keep their normal keyboard behavior. On macOS, function keys may require Fn;
    Command/Meta is reserved for the app, and can never trigger a plain-key macro.

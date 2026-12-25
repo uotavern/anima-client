@@ -171,7 +171,7 @@ function tiledataPathObj(z, height, pf) {
 }
 
 // ClassicUO `Pathfinder.CreateItemList`: land + statics + dynamic items on
-// tile (x,y) as PathObjs (mobiles are not modelled; multi components arrive
+// tile (x,y) as PathObjs (mobiles only under `staminaCheck`; multi components arrive
 // inside scene.statics with an `ms` field and are covered by the static loop
 // below, same as the Rust port's multi-component pass). Dynamic world items
 // need their own pass here: on this shard a boat deck is sent as ordinary
@@ -333,6 +333,7 @@ function calculateNewZ(x, y, currentZ, direction) {
 // every frame (while the key is held) doesn't spam an `opendoor` packet.
 const DOOR_REOPEN_MS = 700;
 let lastDoorOpen = { serial: 0, t: 0 };
+const DOOR_LEAD_MS = 80;       // SmoothDoors: how long before walking into the opening door
 function tryAutoOpenDoor(x, y) {
   if (!settings.autoOpenDoors) return;
   const serial = tileDoor(x, y);
@@ -349,19 +350,20 @@ function tryAutoOpenDoor(x, y) {
 // first open flanking cardinal — so you slide along a wall. A cardinal just fails.
 function canWalk(x, y, dir) {
   let nx = x + DIR_DELTA[dir][0], ny = y + DIR_DELTA[dir][1], ndir = dir;
-  let passed = tileWalkable(nx, ny);
+  const open = (tx, ty) => tileWalkable(tx, ty) && !peopleInTheWay(tx, ty).length;
+  let passed = open(nx, ny);
   const destX = nx, destY = ny; // tile actually being asked for — the only one eligible to auto-open
   if (dir % 2 === 1) {
     if (passed) {
       for (const off of [1, -1]) {
         const cd = (dir + off + 8) % 8;
-        if (!tileWalkable(x + DIR_DELTA[cd][0], y + DIR_DELTA[cd][1])) { passed = false; break; }
+        if (!open(x + DIR_DELTA[cd][0], y + DIR_DELTA[cd][1])) { passed = false; break; }
       }
     }
     if (!passed) {
       for (const off of [1, -1]) {
         const cd = (dir + off + 8) % 8;
-        if (tileWalkable(x + DIR_DELTA[cd][0], y + DIR_DELTA[cd][1])) {
+        if (open(x + DIR_DELTA[cd][0], y + DIR_DELTA[cd][1])) {
           ndir = cd; nx = x + DIR_DELTA[cd][0]; ny = y + DIR_DELTA[cd][1]; passed = true; break;
         }
       }
@@ -371,7 +373,15 @@ function canWalk(x, y, dir) {
   // door here, if that's the only reason (redirected slides don't need it; a
   // flanking cardinal that merely denied corner-cutting is a different tile and
   // is intentionally left alone).
-  if (!passed) tryAutoOpenDoor(destX, destY);
+  if (!passed) {
+    tryAutoOpenDoor(destX, destY);
+    // SmoothDoors: once the request has had a moment to arrive, walk on through
+    // rather than wait to see the door open. The server still has the last word.
+    if (settings.smoothDoors && settings.autoOpenDoors && tileDoor(destX, destY) === lastDoorOpen.serial
+        && tileDoor(destX, destY) != null && performance.now() - lastDoorOpen.t >= DOOR_LEAD_MS) {
+      return { dir, x: destX, y: destY };
+    }
+  }
   return passed ? { dir: ndir, x: nx, y: ny } : null;
 }
 
@@ -416,7 +426,11 @@ function enqueueSteps(now) {
     // Facing the requested dir → move (or, if CanWalk redirected a blocked diagonal,
     // turn to the cardinal first). Fully blocked → stand, but still gate so we don't
     // spin the CanWalk check every frame.
-    if (!res) { pred.lastStepReq = now + stepDelay(run, mounted()); return; }
+    if (!res) {
+      const doorAhead = settings.smoothDoors && tileDoor(tail.x + DIR_DELTA[req][0], tail.y + DIR_DELTA[req][1]) != null;
+      pred.lastStepReq = now + (doorAhead ? DOOR_LEAD_MS : stepDelay(run, mounted()));
+      return;
+    }
     if (res.dir !== req) pushTurn(res.dir); else pushMove(res.dir, res.x, res.y);
   } else if (res && res.dir === tail.dir) {
     pushMove(res.dir, res.x, res.y);            // redirect equals current facing → move
@@ -475,9 +489,9 @@ function mobileStateHue(ent, hidden, dead, body) {
   // vendors are invulnerable.
   const invul = (ent.noto | 0) === NOTO_INVULNERABLE;
   let h = 0;
-  if (ent.poisoned) h = HUE_POISON;
-  if (ent.para && !invul) h = HUE_PARALYZED;
-  if (ent.yellow && !invul) h = HUE_INVULNERABLE;
+  if (ent.poisoned && settings.huePoisoned) h = settings.hueStatePoison || HUE_POISON;
+  if (ent.para && !invul && settings.hueParalyzed) h = settings.hueStateParalyzed || HUE_PARALYZED;
+  if (ent.yellow && !invul && settings.hueInvulnerable) h = settings.hueStateInvul || HUE_INVULNERABLE;
   return h;
 }
 
@@ -803,10 +817,12 @@ function renderFrame(dt) {
     const camX = sitting ? isoX(sitting.x, sitting.y) : isoX(self.rx, self.ry);
     const camY = sitting ? isoY(sitting.x, sitting.y, sitting.z) : isoY(self.rx, self.ry, self.rz ?? self.z);
     app.stage.scale.set(camZoom);
-    app.stage.position.set(app.screen.width / 2 - camX * camZoom, app.screen.height / 2 - camY * camZoom);
+    const peek = peekStep(dt);
+    app.stage.position.set(app.screen.width / 2 - camX * camZoom - peek[0], app.screen.height / 2 - camY * camZoom - peek[1]);
   }
   // Cycle animated statics (flames/fountains/water wheels) to their current frame.
   tickAnimatedStatics(now);
+  tickWater(now);
   // Fade statics/foliage that would hide the avatar (circle-of-transparency).
   transparencyPass();
   // …then compose every sprite's alpha from its resting value + active sources.
@@ -819,6 +835,8 @@ function renderFrame(dt) {
   if (fxEffects.length) markDirty();
   else for (const st of anim.values()) if (st.animMoving || st.act) { markDirty(); break; }
   drawMobs();
+  drawAuras();
+  drawTargetFrame();
   drawOverheads(now);
   drawDamage(now);
   drawEffects(now);
@@ -950,7 +968,7 @@ function easeAlphas(dt) {
   // (Before this the fade was ~400 ms at 60 Hz and ~200 ms at 120 Hz. Occlusion
   // hid that; a whole roof fading makes it obvious.) `dt` is clamped so a
   // backgrounded tab resuming after seconds eases instead of snapping.
-  const k = 1 - Math.pow(1 - OCC_FADE, Math.min(dt || 16.67, 100) / 16.67);
+  const k = settings.objectFading ? 1 - Math.pow(1 - OCC_FADE, Math.min(dt || 16.67, 100) / 16.67) : 1;
   let changed = false;
   for (const sp of alphaActive) {
     if (sp.destroyed) { alphaActive.delete(sp); continue; }
@@ -997,7 +1015,7 @@ function transparencyPass() {
   // that releases the source from everything currently faded, so nothing is
   // stranded translucent while the player position is momentarily unknown.
   const bodyParts = ptx === undefined ? [] : mobPartSprites("self", "body");
-  const body = bodyParts.find((sp) => sp && !sp.destroyed && sp.visible);
+  const body = settings.seeThrough && bodyParts.find((sp) => sp && !sp.destroyed && sp.visible);
   if (body) {
     // Union of every depth strip — the avatar's real on-screen rectangle.
     // Bounds are global, so they already account for the camera and zoom.
@@ -1786,7 +1804,7 @@ function clearSitDeform(sp) {
 // 3 Gray(attackable)=gray, 4 Criminal=gray, 5 Enemy=orange, 6 Murderer=red,
 // 7 Invulnerable=yellow. 0/unknown → neutral off-white.
 function notoColor(n) {
-  return { 1: 0x4f8cf7, 2: 0x46a758, 3: 0x9aa0a6, 4: 0x9aa0a6, 5: 0xd98a2b, 6: 0xe5484d, 7: 0xf5d442 }[n] || 0xd6dae0;
+  return notoOverride(n) || { 1: 0x4f8cf7, 2: 0x46a758, 3: 0x9aa0a6, 4: 0x9aa0a6, 5: 0xd98a2b, 6: 0xe5484d, 7: 0xf5d442 }[n] || 0xd6dae0;
 }
 const cssColor = (n) => "#" + (n >>> 0).toString(16).padStart(6, "0");
 

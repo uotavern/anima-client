@@ -513,6 +513,12 @@ pub(super) fn emit_tiles(
                     } else {
                         ""
                     };
+                    // Water drawn as a static moves with the renderer's option.
+                    let wet = if dflags & FLAG_WET != 0 {
+                        ",\"wt\":1"
+                    } else {
+                        ""
+                    };
                     let season_g = if draw_g != s.graphic {
                         format!(",\"dg\":{draw_g}")
                     } else {
@@ -542,7 +548,7 @@ pub(super) fn emit_tiles(
                     let hue = static_hue_suffix(s.hue, dflags);
                     let _ = write!(
                         statics,
-                        "{{\"x\":{},\"y\":{},\"z\":{},\"g\":{},\"pz\":{}{}{}{}{}{}{}{}{}{}}},",
+                        "{{\"x\":{},\"y\":{},\"z\":{},\"g\":{},\"pz\":{}{}{}{}{}{}{}{}{}{}{}}},",
                         x,
                         y,
                         s.z,
@@ -554,6 +560,7 @@ pub(super) fn emit_tiles(
                         season_g,
                         fol_hidden,
                         translucent,
+                        wet,
                         hidden_suffix,
                         roof_suffix,
                         hue

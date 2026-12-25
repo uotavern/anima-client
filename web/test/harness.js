@@ -498,6 +498,13 @@ function newContext(opts = {}) {
       };
       return ctx;
     },
+    /** Item moves (13-macros.js `sendInput`) wait for the one before them. Call
+     *  this when a test is about WHICH commands go out: each is answered at once. */
+    answerInputAtOnce() {
+      ctx.run(`{ const post = postInput;
+        postInput = (cmd, id) => { post(cmd, id); return { then(f) { f(); return this; } }; }; }`);
+      return ctx;
+    },
     /** Serve a fixed table of url -> body. Anything else 404s. */
     serve(table) {
       return ctx.setFetch((u) => {

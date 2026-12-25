@@ -599,6 +599,8 @@ pub struct Session {
     /// `speech.mul` keyword table. When set, [`Action::Say`] that matches a
     /// keyword goes out as encoded 0xAD so ServUO fills `e.Keywords`.
     speech: Option<Speeches>,
+    /// Hue each [`SpeechMode`] is sent in, indexed by the mode.
+    speech_hues: [u16; 6],
 }
 
 /// What the link to the game server is actually doing — ClassicUO's
@@ -773,6 +775,7 @@ impl Session {
             ping_seq: 0,
             stats: NetStats::default(),
             speech: None,
+            speech_hues: [0x0034; 6],
         };
         // ServUO doesn't push our stats/skills unsolicited — request them so the
         // first Observation carries them (ClassicUO does the same on login).
@@ -840,19 +843,21 @@ impl Session {
             // on 0x03, everything else is unencoded 0xAD so Korean survives.
             Action::Say { text, mode } => {
                 let msg_type = mode.wire();
+                let hue = self.speech_hues[*mode as usize];
                 let ids = self
                     .speech
                     .as_ref()
                     .map(|s| s.keywords(text))
                     .unwrap_or_default();
                 if !ids.is_empty() {
-                    self.send(&build_unicode_say(text, msg_type, 0x0034, 3, &ids))?
+                    self.send(&build_unicode_say(text, msg_type, hue, 3, &ids))?
                 } else if text.is_ascii() {
-                    self.send(&build_say(text, msg_type, 0x0034, 3))?
+                    self.send(&build_say(text, msg_type, hue, 3))?
                 } else {
-                    self.send(&build_unicode_say(text, msg_type, 0x0034, 3, &[]))?
+                    self.send(&build_unicode_say(text, msg_type, hue, 3, &[]))?
                 }
             }
+            Action::SpeechHue { mode, hue } => self.speech_hues[*mode as usize] = *hue,
             Action::PartySay { text } => self.send(&build_party_message(text))?,
             Action::Attack { serial } => {
                 self.world.last_attack = Some(*serial);

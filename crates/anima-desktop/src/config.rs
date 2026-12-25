@@ -10,6 +10,49 @@ const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 fn version() -> u32 {
     1
 }
+/// The game window as it was last left, in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WindowShape {
+    pub width: f64,
+    pub height: f64,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub maximized: bool,
+    pub borderless: bool,
+    pub locked: bool,
+}
+impl Default for WindowShape {
+    fn default() -> Self {
+        Self {
+            width: 1280.0,
+            height: 800.0,
+            x: None,
+            y: None,
+            maximized: false,
+            borderless: false,
+            locked: false,
+        }
+    }
+}
+impl WindowShape {
+    /// A hand-edited or damaged size must not open an unusable window.
+    pub fn sane(self) -> Self {
+        let within = |v: f64, low, high, or| {
+            if v.is_finite() {
+                v.clamp(low, high)
+            } else {
+                or
+            }
+        };
+        Self {
+            width: within(self.width, 480.0, 16384.0, 1280.0),
+            height: within(self.height, 320.0, 16384.0, 800.0),
+            ..self
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DesktopConfig {
     #[serde(default = "version")]
@@ -18,6 +61,8 @@ pub struct DesktopConfig {
     pub data_dir: PathBuf,
     #[serde(default)]
     pub http_port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowShape>,
     #[serde(flatten)]
     extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -27,6 +72,7 @@ impl Default for DesktopConfig {
             version: 1,
             data_dir: PathBuf::new(),
             http_port: None,
+            window: None,
             extra: Default::default(),
         }
     }
@@ -118,6 +164,9 @@ impl ConfigStore {
     pub fn save_data_dir(&self, dir: &Path) -> Result<(), String> {
         self.update(|cfg| cfg.data_dir = dir.to_path_buf())
             .map(|_| ())
+    }
+    pub fn save_window(&self, shape: WindowShape) -> Result<(), String> {
+        self.update(|cfg| cfg.window = Some(shape)).map(|_| ())
     }
     /// The first window claims the origin; another concurrent window preserves
     /// it so the original browser preferences return on the next launch.

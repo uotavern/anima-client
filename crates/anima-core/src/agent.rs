@@ -679,6 +679,9 @@ pub enum Action {
     WalkTo { x: u16, y: u16 },
     /// Speak in-game. `mode` picks the delivery — see [`SpeechMode`].
     Say { text: String, mode: SpeechMode },
+    /// Choose the hue later [`Action::Say`]s of `mode` are sent in. The hue is
+    /// part of the message, so everyone who hears it sees the colour.
+    SpeechHue { mode: SpeechMode, hue: u16 },
     /// Send a message to the player's party (all members).
     PartySay { text: String },
     /// Begin attacking a target. The driver remembers `serial` as the "last

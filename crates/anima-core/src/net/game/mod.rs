@@ -54,7 +54,9 @@ pub fn apply_packet(world: &mut World, frame: &[u8]) -> bool {
     }
     // A malformed/truncated packet must never crash the session — swallow parse
     // errors and treat the packet as handled-but-skipped.
-    dispatch(world, frame[0], frame).unwrap_or(true)
+    let known = dispatch(world, frame[0], frame).unwrap_or(true);
+    world.forget_distant();
+    known
 }
 
 fn dispatch(world: &mut World, id: u8, frame: &[u8]) -> PResult<bool> {

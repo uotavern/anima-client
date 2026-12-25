@@ -75,6 +75,7 @@ function ingestSpeech(s) {
     if (!text) continue;
     const serial = (j.serial >>> 0);
     if (!serial || serial === 0xffffffff) continue;     // system message → not overhead
+    if ((j.type | 0) === 7 && !settings.overheadParty) continue;
     if (isIgnoredLine(j)) continue;                     // ClassicUO: MessageManager's ignore check
     const id = serial === pserial ? "self" : "m" + serial;
     if (!anim.has(id)) continue;                         // speaker not in view
@@ -83,6 +84,8 @@ function ingestSpeech(s) {
 }
 
 function addOverhead(id, text, type, hue, now) {
+  hue = lineHue(type, text, hue);
+  text = spellLine(type, text);
   // DOM label (crisp), not PIXI text — see the note in drawBars about the canvas
   // being pixel-upscaled. On T2A even single-click names arrive as overhead text.
   const el = document.createElement("div");
@@ -90,7 +93,7 @@ function addOverhead(id, text, type, hue, now) {
   paintUoFont(el, text);
   namesEl().appendChild(el);
   // Linger longer for longer lines (ClassicUO scales with length), then fade.
-  const ttl = Math.min(8000, 3000 + text.length * 70);
+  const ttl = speechLife(text);
   const o = { id, text, type, hue, born: now, ttl, el, _c: null };
   applyOverheadColor(o); // server-hue → type-default; re-applied each frame if late
   overheads.push(o);
@@ -111,7 +114,8 @@ function applyOverheadColor(o) {
 // 1-bit glyphs are white; we CSS-mask them so `background-color` is the hue.
 // A 404 (fonts not loaded) falls back to the system font already on the label.
 function paintUoFont(el, text) {
-  const src = "font/text.png?font=1&uni=1&t=" + encodeURIComponent(text);
+  if (settings.chatFont === "plain") { el._fontSrc = ""; el.classList.remove("uo"); el.textContent = text; el._measure = true; return; }
+  const src = `font/text.png?font=${settings.chatFont}&uni=1&t=` + encodeURIComponent(text);
   if (el._fontSrc === src) return;
   el._fontSrc = src;
   const img = new Image();
@@ -197,7 +201,7 @@ function drawOverheads(now) {
     const o = overheads[i];
     const age = now - o.born;
     if (age >= o.ttl) { if (o.el) o.el.remove(); overheads.splice(i, 1); continue; }
-    const st = anim.get(o.id);
+    const st = o.at || anim.get(o.id);
     if (!st) { if (o.el) o.el.style.display = "none"; continue; } // speaker left view
     o.el.style.display = "block";
     applyOverheadColor(o);   // pick up a server hue that resolved after creation
@@ -206,7 +210,7 @@ function drawOverheads(now) {
     o.el.style.top = ((app.stage.y + (isoY(st.rx, st.ry, st.rz ?? st.z) - OVERHEAD_HEAD) * camZoom) * fy - up) + "px";
     stack.set(o.id, up + (o.el.offsetHeight || 16) + 2);
     const left = o.ttl - age;
-    o.el.style.opacity = left < 700 ? Math.max(0, left / 700) : 1;
+    o.el.style.opacity = settings.speechFade && left < 700 ? Math.max(0, left / 700) : 1;
   }
 }
 
@@ -273,10 +277,11 @@ function ingestDamage(s) {
 }
 
 function addDamageFloater(id, amt, isSelf, now) {
+  const dps = dpsText(id, amt, now);
   if (!settings.damage) return;            // damage numbers disabled in Options
   const el = document.createElement("div");
   el.className = "dmg-label" + (isSelf ? " self" : "");
-  el.textContent = "-" + amt;
+  el.textContent = "-" + amt + dps;
   namesEl().appendChild(el);
   damageFloaters.push({ id, el, born: now, ttl: DAMAGE_TTL });
   while (damageFloaters.length > 40) { const o = damageFloaters.shift(); if (o.el) o.el.remove(); }
@@ -950,7 +955,7 @@ function drawBars(now) {
     const serial = m.serial >>> 0;
     const tgt = (lastAttack !== 0 && serial === lastAttack) || (combatant !== 0 && serial === combatant);
     // --- HP bar (only when the server gave us hits/hitsMax) ---
-    if (settings.bars && (m.hitsMax | 0) > 0) {
+    if (settings.bars && (m.hitsMax | 0) > 0 && (settings.barsWhen === "always" || (m.hits | 0) < (m.hitsMax | 0))) {
       seen.add(id);
       let g = hpBars.get(id);
       if (!g) { g = new PIXI.Graphics(); barLayer.addChild(g); hpBars.set(id, g); changed = true; }
@@ -971,6 +976,22 @@ function drawBars(now) {
       g.x = x; g.y = barY; g.visible = true;
     } else {
       const g = hpBars.get(id); if (g) g.visible = false;
+    }
+    // --- MobileHPType 0/2: the percentage above the head ---
+    if (settings.hpPercent && (m.hitsMax | 0) > 0 && (settings.barsWhen === "always" || (m.hits | 0) < (m.hitsMax | 0))) {
+      const key = "hp" + id;
+      seen.add(key);
+      let d = nameDivs.get(key);
+      if (!d) { d = document.createElement("div"); d.className = "nm-label"; namesEl().appendChild(d); nameDivs.set(key, d); }
+      const pct = Math.round(Math.max(0, Math.min(1, m.hits / m.hitsMax)) * 100);
+      const text = pct + "%";
+      if (d._t !== text) {
+        d.textContent = text; d._t = text; d._measure = true;
+        d.style.color = cssColor(m.poisoned ? POISON_COLOR : hpColor(pct / 100));
+      }
+      const fx = window.innerWidth / app.renderer.width, fy = window.innerHeight / app.renderer.height;
+      nameJobs.push({ d, serial, cx: (app.stage.x + x * camZoom) * fx,
+        naturalBottom: (app.stage.y + (topY - 2) * camZoom) * fy, nm: text });
     }
     // --- target marker (red diamond above the target; works even with no HP bar) ---
     if (tgt) {
@@ -1065,6 +1086,63 @@ function drawBars(now) {
   for (const [id, d] of itemPlateDivs) if (!seenItems.has(id)) { d.remove(); itemPlateDivs.delete(id); }
   for (const [id, mk] of tgtMarkers) if (!seen.has(id)) { barLayer.removeChild(mk); mk.destroy(); tgtMarkers.delete(id); changed = true; }
   if (changed) markDirty(); // first appearance / value change → repaint once
+}
+
+// ---- aura under feet (AuraManager) -----------------------------------------
+const AURA_RADIUS = 40, AURA_PARTY = 0x46a758;
+let auraTexture = null;
+const auras = new Map();       // anim id -> sprite
+function auraEnabled() {
+  if (settings.aura === "always") return true;
+  if (settings.aura === "war") return !!(scene && scene.war);
+  return settings.aura === "keys" && plateMods.ctrl && plateMods.shift;
+}
+let auraBefore = "never";
+function toggleAura() {
+  if (settings.aura === "always") settings.aura = auraBefore;
+  else { auraBefore = settings.aura; settings.aura = "always"; }
+  saveSettings(); renderOptions(); markDirty();
+}
+function auraTex() {
+  if (auraTexture) return auraTexture;
+  const c = document.createElement("canvas");
+  c.width = c.height = AURA_RADIUS * 2;
+  const g = c.getContext("2d");
+  const fade = g.createRadialGradient(AURA_RADIUS, AURA_RADIUS, 0, AURA_RADIUS, AURA_RADIUS, AURA_RADIUS);
+  fade.addColorStop(0, "rgba(255,255,255,1)");
+  fade.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = fade;
+  g.fillRect(0, 0, c.width, c.height);
+  return (auraTexture = PIXI.Texture.from(c));
+}
+function drawAuras() {
+  if (!auraLayer) return;
+  const live = new Set();
+  if (scene && scene.player && auraEnabled()) {
+    for (const m of [scene.player, ...(scene.mobiles || [])]) {
+      const id = m === scene.player ? "self" : "m" + m.serial;
+      const st = anim.get(id);
+      if (!st || m.so) continue;
+      live.add(id);
+      let sp = auras.get(id);
+      if (!sp) {
+        sp = new PIXI.Sprite(auraTex());
+        sp.anchor.set(0.5, 0.5);
+        auraLayer.addChild(sp);
+        auras.set(id, sp);
+        markDirty();
+      }
+      sp.x = isoX(st.rx, st.ry);
+      sp.y = isoY(st.rx, st.ry, st.rz ?? st.z);
+      const party = settings.partyAura && hbPartyMember(scene, m.serial);
+      sp.tint = party ? hueTint(settings.huePartyAura) || AURA_PARTY : notoColor(m.noto);
+    }
+  }
+  for (const [id, sp] of auras) {
+    if (live.has(id)) continue;
+    auraLayer.removeChild(sp); sp.destroy(); auras.delete(id);
+    markDirty();
+  }
 }
 
 // Movement/Z debug overlay (Options → "Movement debug", settings.debugMove).
@@ -1230,6 +1308,8 @@ function isIgnoredName(name) {
 }
 // A journal line (or the overhead built from one) we should not show.
 function isIgnoredLine(line) {
+  if (settings.ignoreGuild && (line.type | 0) === 13) return true;
+  if (settings.ignoreAlliance && (line.type | 0) === 14) return true;
   return (line.type | 0) !== MSG_SPELL && isIgnoredName(line.name);
 }
 // ClassicUO `IgnoreManager.AddIgnoredTarget`, guards and messages included: a
@@ -1405,14 +1485,14 @@ function hud(s) {
       // Same rule the floating overheads use: the server's hue wins, the
       // per-type default fills in when it sent 0. The journal was the one
       // surface still painting every line the same grey.
-      d.style.color = local ? "" : msgColor(type, line.hue | 0);
+      d.style.color = local ? "" : msgColor(type, lineHue(type, line.text, line.hue | 0));
       if (local) d.classList.add("jrnl-sys");
       const stamp = document.createElement("span");
       stamp.className = "jrnl-time";
       stamp.textContent = journalStamp(line);
       d.appendChild(stamp);
       d.appendChild(document.createTextNode(
-        line.name ? `${line.name}: ${line.text}` : line.text));
+        (line.name ? line.name + ": " : "") + (local ? line.text : spellLine(type, line.text))));
       j.appendChild(d);
     };
     for (const line of jSrc) { if (line.text) put(line, false); }

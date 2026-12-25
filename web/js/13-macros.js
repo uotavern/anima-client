@@ -57,6 +57,13 @@ const OPEN_FNS = {
   minimap: () => toggleMinimap(),
   worldmap: () => toggleWorldmap(),
   status: () => toggleStatus(),
+  journal: () => toggleJournal(),
+  party: () => toggleParty(),
+  options: () => toggleOptions(),
+  macros: () => toggleMacros(),
+  combatbook: () => toggleCombatBook(),
+  racialbook: () => toggleRacialBook(),
+  chat: () => openChat(),
 };
 // ---- the verb schema -------------------------------------------------------
 // `params` (omitted = the verb takes none) is the list of editor controls, each
@@ -65,6 +72,9 @@ const OPEN_FNS = {
 // in the macro list; `run(a, rt)` executes one step and returns ClassicUO's
 // `Process()` result — 0 "step done, advance" or 1 "not done, come back to this
 // same step" (its MRC_BREAK_PARSER). Only waitTarget ever returns 1.
+// ClassicUO MacroType.UsePotion: 0x0F06 upward, in its order.
+const POTIONS = [[0x0F0C, "Heal"], [0x0F07, "Cure"], [0x0F0B, "Refresh"], [0x0F08, "Agility"],
+  [0x0F09, "Strength"], [0x0F0A, "Poison"], [0x0F0D, "Explosion"], [0x0F06, "Confusion blast"]];
 const MACRO_VERBS = [
   { t: "say", label: "say", params: [{ kind: "text", ph: "text to say", max: 128 }],
     build: ([v]) => (v.trim() ? { t: "say", text: v.trim() } : null),
@@ -80,8 +90,8 @@ const MACRO_VERBS = [
   { t: "castself", label: "cast on self", params: [{ kind: "select", opts: MAGERY_PAIRS.map(([id, name]) => [String(id), name]) }],
     build: ([v]) => ({ t: "castself", id: +v }), text: a => `self: ${MAGERY_SPELLS[a.id - 1] || a.id}`,
     run: a => { sendInput("tspell:" + a.id + ":0"); return 0; } },
-  { t: "potion", label: "drink potion", params: [{ kind: "select", opts: [[String(0x0F0C), "Heal"], [String(0x0F07), "Cure"], [String(0x0F0B), "Refresh"]] }],
-    build: ([v]) => ({ t: "potion", graphic: +v }), text: a => "drink " + ({[0x0F0C]: "heal", [0x0F07]: "cure", [0x0F0B]: "refresh"}[a.graphic] || "potion"),
+  { t: "potion", label: "use potion", params: [{ kind: "select", opts: POTIONS.map(([g, name]) => [String(g), name]) }],
+    build: ([v]) => ({ t: "potion", graphic: +v }), text: a => "use " + (POTIONS.find(([g]) => g === a.graphic)?.[1].toLowerCase() || "") + " potion",
     run: a => { const item = cbFind(a.graphic, null); if (item) sendInput("use:" + (item.serial >>> 0)); else setStatus("No matching potion in your backpack."); return 0; } },
   { t: "skill", label: "use skill", params: [{ kind: "int", ph: "skill id" }],
     build: ([v]) => ({ t: "skill", id: v }), text: (a) => `use skill #${a.id}`,
@@ -106,7 +116,9 @@ const MACRO_VERBS = [
   { t: "open", label: "open window",
     params: [{ kind: "select", opts: [["paperdoll", "paperdoll"], ["backpack", "backpack"],
       ["spellbook", "spellbook"], ["skills", "skills"], ["minimap", "minimap"],
-      ["worldmap", "worldmap"], ["status", "status"]] }],
+      ["worldmap", "worldmap"], ["status", "status"], ["journal", "journal"], ["party", "party"],
+      ["options", "options"], ["macros", "macros"], ["combatbook", "combat book"],
+      ["racialbook", "racial abilities"], ["chat", "chat entry"]] }],
     build: ([v]) => ({ t: "open", win: v }), text: (a) => `open ${a.win}`,
     run: (a) => { const fn = OPEN_FNS[a.win]; if (fn) fn(); return 0; } },
   { t: "opendoor", label: "open door", text: () => "open door",
@@ -125,7 +137,8 @@ const MACRO_VERBS = [
   { t: "bandageself", label: "bandage self", text: () => "bandage self",
     run: () => {
       const b = cbFind(BANDAGE_GRAPHIC, null);
-      if (b) sendInput("bandage:" + (b.serial >>> 0) + ":0");
+      if (b && settings.oldBandage) bandageByCursor(b.serial >>> 0, scene.player.serial >>> 0);
+      else if (b) sendInput("bandage:" + (b.serial >>> 0) + ":0");
       else setStatus("No bandages.");
       return 0;
     } },
@@ -193,6 +206,11 @@ const MACRO_VERBS = [
     run: (a) => { if (a.cmd) sendInput(a.cmd); return 0; } },
 ];
 const MACRO_VERB = new Map(MACRO_VERBS.map((v) => [v.t, v]));
+function addMacroVerbs(verbs) {
+  for (const v of verbs) MACRO_VERB.set(v.t, v);
+  const raw = MACRO_VERBS.findIndex((v) => v.t === "send");   // keep the escape hatch last
+  MACRO_VERBS.splice(raw, 0, ...verbs);
+}
 
 function validSavedMacroAction(a) {
   if (!prefObject(a) || !prefText(a.t, 64)) return false;
@@ -201,13 +219,14 @@ function validSavedMacroAction(a) {
     case "emote": return prefText(a.text, 32);
     case "send": return prefText(a.cmd, 128);
     case "castself": return prefInteger(a.id, 1, 64);
-    case "potion": return [0x0F0C, 0x0F07, 0x0F0B].includes(a.graphic);
+    case "potion": return POTIONS.some(([g]) => g === a.graphic);
     case "cast": case "skill": case "ability": case "virtue": return prefInteger(a.id);
     case "war": return ["toggle", 0, 1].includes(a.on);
     case "open": return Object.hasOwn(OPEN_FNS, a.win);
     case "statlock": return prefInteger(a.stat, 0, 2) && prefInteger(a.lock, 0, 2);
     case "delay": return prefInteger(a.ms, 0, 2147483647);
-    default: return true; // unknown future verbs remain stored and are skipped
+    // Verbs from 14-actions.js carry their own check.
+    default: { const v = MACRO_VERB.get(a.t); return !v || !v.valid || v.valid(a); } // unknown future verbs remain stored and are skipped
   }
 }
 preferenceStorage.json(MACRO_KEY, v => prefArray(v, m => {
@@ -227,6 +246,7 @@ function loadMacros() {
 }
 function saveMacros() {
   try { preferenceStorage.setItem(MACRO_KEY, JSON.stringify(macros)); } catch {}
+  syncMacroButtons();
 }
 // A macro saved before sequences existed stored its single step as `action`.
 // Read both shapes rather than migrating on load, so an old blob keeps its key
@@ -263,7 +283,7 @@ function modsMatch(m, e) {
 }
 // Find a macro matching this keydown (reserved keys never match).
 function macroFor(e) {
-  if (e.metaKey || RESERVED_CODES.has(e.code)) return null;
+  if (e.metaKey || isReservedCode(e.code)) return null;
   for (const m of macros) if (m.enabled !== false && !m.wheel && m.button == null && m.key === e.code && modsMatch(m, e)) return m;
   return null;
 }
@@ -376,7 +396,10 @@ function renderMacroList() {
     });
     const del = document.createElement("button"); del.type = "button"; del.className = "mc-del"; del.textContent = "✕"; del.title = "delete";
     del.addEventListener("click", () => { macros = macros.filter((x) => x.id !== m.id); if (mcEditing === m.id) resetMacroDraft(); stopMacro(); saveMacros(); renderMacroList(); });
-    row.append(combo, act, edit, enabled, del);
+    const pin = document.createElement("button"); pin.type = "button"; pin.className = "mc-del"; pin.textContent = "⧉";
+    pin.title = "Show or hide an on-screen button"; pin.setAttribute("aria-pressed", String(macroButtons.has(m.id)));
+    pin.addEventListener("click", () => { toggleMacroButton(m); renderMacroList(); });
+    row.append(combo, act, pin, edit, enabled, del);
     list.appendChild(row);
   }
 }
@@ -462,7 +485,7 @@ function setupMacroEditor() {
     mcPending = { key: e.code, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey };
     keyInput.value = triggerLabel(mcPending);
     const conflict = macroConflict(mcPending, mcEditing);
-    msg.textContent = RESERVED_CODES.has(e.code) ? codeLabel(e.code) + " is reserved for movement or a window. Try F1–F8 or 1–8."
+    msg.textContent = isReservedCode(e.code) ? codeLabel(e.code) + " is reserved for movement or a window. Try F1–F8 or 1–8."
       : conflict ? "Already bound to " + (conflict.name || macroSummary(conflict)) + ". Edit that binding or choose another key." : "";
   });
   keyInput.addEventListener("mousedown", (e) => {
@@ -499,7 +522,7 @@ function setupMacroEditor() {
   addBtn.addEventListener("click", () => {
     msg.textContent = "";
     if (!mcPending) { msg.textContent = "Click the Key field, then press a key / mouse button / wheel."; return; }
-    if (mcPending.key && RESERVED_CODES.has(mcPending.key)) {
+    if (mcPending.key && isReservedCode(mcPending.key)) {
       msg.textContent = codeLabel(mcPending.key) + " is reserved — pick another key."; return;
     }
     const conflict = macroConflict(mcPending, mcEditing);
@@ -602,6 +625,9 @@ function setupInput() {
   window.addEventListener("keydown", (e) => {
     shiftHeld = e.shiftKey;
     if (chatting) return;
+    // Command shortcuts belong to the app: taking Q or M as a game key here would
+    // stop Cmd+Q from quitting and Cmd+M from minimizing.
+    if (e.metaKey) return;
     // A form field has focus (login form, etc.) → let it receive the keystroke;
     // don't steal movement/hotkey letters (a, w, s, d, m, b, t…) from typing.
     if (isTypingTarget(e.target)) return;
@@ -625,6 +651,13 @@ function setupInput() {
         spellChord = null;                       // any non-digit cancels; fall through
       }
     }
+    if (settings.chatKeys && !macroFor(e) && opensChat(e)) { openChat(); return; }   // the key itself lands in the bar
+    // DisableDefaultHotkeys: such a key only runs the user's own macro.
+    if (settings.noHotkeys && !isReservedCode(e.code)) {
+      const own = macroFor(e);
+      if (own) { e.preventDefault(); runMacro(own); }
+      return;
+    }
     if (e.code === "KeyT" || e.code === "Enter") { e.preventDefault(); openChat(); return; }
     if (e.code === "KeyM") { e.preventDefault(); toggleMinimap(); return; }
     if (e.code === "KeyB") { e.preventDefault(); toggleWorldmap(); return; }
@@ -642,13 +675,14 @@ function setupInput() {
     if (e.code === "KeyR") { e.preventDefault(); toggleGuardZones(); return; }        // R = guard-zone lines
     // +/- (and numpad +/-) = camera zoom in/out, same step as the mouse wheel.
     if (e.code === "Equal" || e.code === "NumpadAdd") {
-      e.preventDefault(); camZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, camZoom * 1.1)); markDirty(); return;
+      e.preventDefault(); camZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, camZoom * 1.1)); rememberZoom(); markDirty(); return;
     }
     if (e.code === "Minus" || e.code === "NumpadSubtract") {
-      e.preventDefault(); camZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, camZoom / 1.1)); markDirty(); return;
+      e.preventDefault(); camZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, camZoom / 1.1)); rememberZoom(); markDirty(); return;
     }
     // Esc while holding an item on the cursor → return it (backpack, else ground).
     // Takes priority over closing windows so a held item is never silently lost.
+    if (e.code === "Escape" && grabPick) { e.preventDefault(); grabPick = ""; addSysMessage("Grab cancelled."); return; }
     if (e.code === "Escape" && cursorItem) { e.preventDefault(); returnCursorItem(); return; }
     // Belt-and-braces: the dialog's own keydown listener (stopPropagation) already
     // handles Esc while it has focus; this only catches it somehow losing focus.
@@ -677,8 +711,7 @@ function setupInput() {
     // focus; send the opposite of the server's authoritative `scene.war`.
     if (e.code === "Tab") {
       e.preventDefault();
-      const war = !!(scene && scene.war);
-      sendInput("war:" + (war ? "0" : "1"));
+      tabDown(e.repeat);
       return;
     }
     // Space = auto-attack the nearest hostile (last target if still valid).
@@ -691,7 +724,7 @@ function setupInput() {
     // User macros: a non-reserved key+modifier combo runs its bound action.
     const mac = macroFor(e);
     if (mac) { e.preventDefault(); runMacro(mac); return; }
-    if (e.code in KEY_DIR) {
+    if (e.code in KEY_DIR && !(settings.noArrows && e.code.startsWith("Arrow"))) {
       const d = KEY_DIR[e.code];
       // No direct send here: the prediction (enqueueSteps/processSteps) drives the
       // server now — it sends one walk per committed step. Just record the held key.
@@ -851,6 +884,8 @@ function setupInput() {
   // (Click-to-walk removed per user request — left-click on empty ground no longer
   // pathfinds/auto-walks. The server-side `walkto` route + pathfinder remain.)
   window.addEventListener("mousemove", track);
+  window.addEventListener("mousemove", (e) => updateTargetRange(e.clientX, e.clientY));
+  applyTipOpacity();
   // Multi placement preview: recompute the hovered tile while a placement
   // target is pending (scene.placement) — a plain target cursor gives no sense
   // of where a house will land or how big it is, so we track the tile here and
@@ -913,7 +948,10 @@ function setupInput() {
   const bar = document.getElementById("chatbar");
   bar.addEventListener("keydown", (e) => {
     e.stopPropagation();
-    if (e.code === "Enter" || e.code === "NumpadEnter") { e.preventDefault(); submitChat(); }
+    if (e.code === "Enter" || e.code === "NumpadEnter") {
+      e.preventDefault(); submitChat();
+      if (settings.chatStays && e.shiftKey) openChat();
+    }
     else if (e.code === "Escape") { e.preventDefault(); clearChatMode(); closeChat(); }
     // History recall. ClassicUO binds this to Ctrl+Q / Ctrl+W
     // (SystemChatControl.cs:605, :635) — Ctrl+W closes the browser tab and is not
@@ -936,6 +974,7 @@ function setupInput() {
     e.preventDefault();
     const r = wmc.getBoundingClientRect();
     if (e.shiftKey) { wmRemoveMarkerNear(e.clientX - r.left, e.clientY - r.top, wmc.clientWidth, wmc.clientHeight); return; }
+    if (e.button === 0 && mapTarget(e.clientX - r.left, e.clientY - r.top, wmc.clientWidth, wmc.clientHeight)) return;
     wmDrag = { x: e.clientX, y: e.clientY };
   });
   wmc.addEventListener("dblclick", (e) => {
@@ -990,8 +1029,9 @@ function setupInput() {
   const optDesc = (k) => OPTIONS.find((o) => o.key === k);
   optBody.addEventListener("change", (e) => {
     const k = e.target.dataset.k; if (!k) return;
-    const o = optDesc(k); if (!o || (o.kind !== "checkbox" && o.kind !== "select")) return;
-    settings[k] = o.kind === "select" ? e.target.value : e.target.checked;
+    const o = optDesc(k); if (!o || (o.kind !== "checkbox" && o.kind !== "select" && o.kind !== "hue")) return;
+    if (o.kind === "hue") e.target.value = Math.max(0, Math.min(3000, Math.round(+e.target.value) || 0));
+    settings[k] = o.kind === "hue" ? +e.target.value : o.kind === "select" ? e.target.value : e.target.checked;
     saveSettings();
     if (o.onChange) o.onChange();
     markDirty();
@@ -1009,6 +1049,8 @@ function setupInput() {
   });
   optBody.addEventListener("click", (e) => {
     if (e.target.closest(".opt-settings-data")) { openPreferencePanel(); return; }
+    if (e.target.closest(".opt-journalfile")) { saveJournalFile(); return; }
+    if (e.target.closest(".opt-fullscreen")) { toggleFullscreen(); return; }
     if (e.target.closest(".opt-journal")) { toggleJournal(); return; }
     if (e.target.closest(".opt-infobar")) { toggleInfoBar(); return; }
     if (e.target.closest(".opt-counterbar")) { toggleCounterBar(); return; }
@@ -1017,6 +1059,7 @@ function setupInput() {
     if (e.target.closest(".opt-racialbook")) { toggleRacialBook(); return; }
     if (e.target.closest(".opt-netstats")) { toggleNetStats(); return; }
     if (e.target.closest(".opt-inspector")) { toggleInspector(); return; }
+    if (e.target.closest(".opt-about")) { toggleAbout(); return; }
     if (!e.target.closest(".opt-logout")) return;
     requestLogout();
   });
@@ -1044,6 +1087,7 @@ function setupInput() {
   loadHudVisibility();   // restore hidden HUD/journal state (U / J toggles)
   wireSkills();
   loadSkillButtons();   // restore any skill buttons the user pulled out previously
+  loadMacroButtons();   // …and macro buttons
   loadSpellButtons();   // restore any spell quick-cast buttons dragged out earlier
   document.getElementById("pt-close").addEventListener("click", closeParty);
   makeDraggable(document.getElementById("party"), document.getElementById("pt-title"));
@@ -1326,9 +1370,21 @@ function pushChatHistory(mode, text) {
 function sendInput(cmd) {
   if (REPLAY_MODE) return;
   if (typeof sceneReloading !== "undefined" && sceneReloading) return;
+  rememberUse(cmd);
   if (typeof sceneTransportAvailable !== "undefined" && !sceneTransportAvailable) return;
   const sessionId = scene?.sessionId || "";
-  fetch("/input", { method: "POST", headers: { "X-Anima-Session": sessionId }, body: cmd }).then(response => {
+  if (!/^(pickup|drop|equip):/.test(cmd)) { postInput(cmd, sessionId); return; }
+  // Separate requests may arrive in either order. A drop or equip that overtakes
+  // its own pickup is ignored, and the server then leaves the item in our hand
+  // with nothing on screen, so each of these waits for the one before it.
+  if (itemMovesPending++) itemMoves = itemMoves.then(() => postInput(cmd, sessionId));
+  else itemMoves = postInput(cmd, sessionId);
+  itemMoves.then(() => { itemMovesPending--; });
+}
+let itemMoves = null, itemMovesPending = 0;
+const ITEM_MOVE_WAIT_MS = 3000;   // a lost request must not block every later move
+function postInput(cmd, sessionId) {
+  const sent = fetch("/input", { method: "POST", headers: { "X-Anima-Session": sessionId }, body: cmd }).then(response => {
     // The backend also validates this ID when draining its queue. Never
     // replay a rejected command against the replacement connection.
     if (response.status === 409 && !sceneReloading && (scene?.sessionId || "") === sessionId) {
@@ -1336,6 +1392,9 @@ function sendInput(cmd) {
       poll(true);
     }
   }).catch(() => {});
+  let timer;
+  return Promise.race([sent, new Promise((done) => { timer = setTimeout(done, ITEM_MOVE_WAIT_MS); })])
+    .then(() => clearTimeout(timer));
 }
 // ---- movement diagnostic trace (POSTs to /log; server prints with ANIMA_DEBUG) ----
 let TRACE = false;

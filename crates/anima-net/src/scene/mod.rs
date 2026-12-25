@@ -5,9 +5,7 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::time::Instant;
 
-use anima_assets::{
-    Anim, AnimData, Art, Cliloc, Image, MapData, Multis, RadarCol, MAP_HEIGHT, MAP_WIDTH,
-};
+use anima_assets::{Anim, AnimData, Art, Cliloc, Image, MapData, Multis, RadarCol};
 use anima_core::gump_layout::{self, GumpElement, HtmlText};
 use anima_core::World;
 use serde_json::{json, Value};

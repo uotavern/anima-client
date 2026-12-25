@@ -449,6 +449,11 @@ impl MapData {
         (land, statics)
     }
 
+    /// This facet's size in tiles.
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
     /// Statics at world (x, y).
     pub fn statics(&mut self, x: u32, y: u32) -> Vec<StaticTile> {
         if x >= self.width || y >= self.height {

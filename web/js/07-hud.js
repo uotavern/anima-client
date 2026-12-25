@@ -38,7 +38,7 @@ function refreshBuffs(s) {
   // no buffs, so keep the bar hidden while it's empty — but a T2A-era shard can
   // still run modern ServUO and send a real buff, so show it (with its icon)
   // rather than silently swallow the buff we already parse. Non-T2A always shows.
-  if (T2A && !list.length) { bar.style.display = "none"; return; }
+  if (!settings.buffBar || (T2A && !list.length)) { bar.style.display = "none"; return; }
   bar.style.display = "";
   const live = new Set(list.map((b) => b.icon));
   // Forget icons that are gone.
@@ -77,7 +77,7 @@ function refreshBuffs(s) {
 // mm:ss remaining for an icon, or "" when permanent / expired.
 function buffTimeText(icon) {
   const st = buffSeen.get(icon);
-  if (!st || !st.dur) return ""; // dur 0 = no timer
+  if (!st || !st.dur || !settings.buffTime) return ""; // dur 0 = no timer
   const left = Math.max(0, st.dur - (performance.now() - st.firstSeen) / 1000);
   const m = Math.floor(left / 60), sec = Math.floor(left % 60);
   return m + ":" + String(sec).padStart(2, "0");
@@ -261,7 +261,7 @@ function drawMinimap(s) {
 
 // ---- full world map (server-rendered facet PNG, shown ISO with pan/zoom) ----
 const WORLDMAP_STEP = 1;     // must match scene::WORLDMAP_STEP (full-res world map)
-let wmImg = null, wmLoading = false, wmOn = false;
+let wmImg = null, wmOn = false;
 let wmScale = 1.0;
 let wmPan = { x: 0, y: 0 };
 let wmOcean = "#0b1b2c";    // out-of-map fill (sampled from a deep-sea corner of the map)
@@ -402,6 +402,15 @@ const WM_OPTS_DEFAULTS = {
   tracked: true,       // ClassicUO ShowPartyMembers — out-of-view party/guild (0xF0)
   mobiles: false,      // ClassicUO ShowMobiles — mobiles currently in view
   coords: true,        // ClassicUO ShowYourCoordinates / ShowMouseCoordinates
+  sextant: false,      // ClassicUO ShowSextantCoordinates
+  grid: false,         // ClassicUO ShowGridIfZoomed
+  corpse: true,        // ClassicUO ShowCorpse — where we last died
+  names: true,         // ClassicUO ShowGroupName
+  bars: true,          // ClassicUO ShowGroupBar
+  target: false,       // ClassicUO AllowPositionalTarget
+  selfName: true,      // ClassicUO ShowPlayerName
+  selfBar: true,       // ClassicUO ShowPlayerBar
+  houses: true,        // ClassicUO ShowMultis
 };
 let wmOpts = Object.assign({}, WM_OPTS_DEFAULTS);
 preferenceStorage.json(WM_OPTS_KEY, v => prefObject(v) ? Object.fromEntries(Object.entries(v).filter(([k, value]) => !["__proto__", "constructor", "prototype"].includes(k) && (!Object.hasOwn(WM_OPTS_DEFAULTS, k) || typeof value === "boolean"))) : null);
@@ -460,7 +469,7 @@ function wmAddMarkerOnPlayer() {
   if (!p) return;
   const name = window.prompt(`Marker at (${p.x}, ${p.y}) — name:`, "");
   if (name === null) return;
-  wmMarkers.push({ x: p.x | 0, y: p.y | 0, name: name.trim() });
+  wmMarkers.push({ x: p.x | 0, y: p.y | 0, name: name.trim(), map: facetHere() });
   saveMarkers(); drawWorldmap();
 }
 
@@ -470,12 +479,9 @@ function wmAddMarkerOnPlayer() {
 // which is exactly the opt-out the delegated close handler in 09-gumps.js
 // honours for the same reason.
 //
-// Not carried over from ClassicUO's set, and why: per-facet view (one
-// `worldmap.png` is rendered for the shard's current facet — a second facet
-// would need the server to render it), Show houses/boats (no multi list reaches
-// the scene), top-most (this map is a modal overlay, always on top), sextant
-// coordinates, marker fonts/files and the map-tile cache reset (no cache — one
-// image).
+// Not carried over from ClassicUO's set, and why: top-most (this map is a modal
+// overlay, always on top), marker fonts and the map-tile cache reset (no cache —
+// one image per facet).
 function wmOpenMenu(clientX, clientY) {
   const flag = (key, label, after) => ({
     label, checked: () => !!wmOpts[key],
@@ -490,10 +496,21 @@ function wmOpenMenu(clientX, clientY) {
     flag("pois", "Show points of interest", applyWmFilterVisibility),
     flag("markers", "Show markers"),
     flag("markerNames", "Show marker names"),
+    flag("houses", "Show houses and boats seen"),
     flag("tracked", "Show party & guild"),
     flag("mobiles", "Show mobiles in view"),
+    flag("names", "Show member names"),
+    flag("bars", "Show member health"),
+    flag("selfName", "Show your name"),
+    flag("selfBar", "Show your health"),
+    flag("corpse", "Show where you died"),
     flag("coords", "Show coordinates"),
+    flag("sextant", "Show sextant coordinates"),
+    flag("grid", "Show grid when zoomed in"),
+    flag("target", "Clicks answer the target cursor"),
     {},
+    { label: "Map…", run: () => facetMenu(clientX, clientY) },
+    { label: "Marker and zone files…", run: () => mapFilesMenu(clientX, clientY) },
     { label: "Markers manager…", run: openMarkersManager },
     { label: "Add marker on player", run: wmAddMarkerOnPlayer },
     {},
@@ -575,11 +592,14 @@ function renderMarkersManager() {
 }
 
 function loadWorldmap() {
-  if (wmImg || wmLoading) return;
-  wmLoading = true;
+  const facet = facetShown(), known = wmImages.get(facet);
+  wmImg = known && typeof known === "object" ? known : null;
+  if (known) return;
+  wmImages.set(facet, "loading");
   const img = new Image();
   img.onload = () => {
-    wmImg = img; wmLoading = false;
+    wmImages.set(facet, img);
+    if (facetShown() === facet) wmImg = img;
     // Sample a deep-ocean corner so the area outside the map blends with the sea
     // (ClassicUO shows the world surrounded by water — not black corners).
     try {
@@ -590,8 +610,15 @@ function loadWorldmap() {
     } catch (e) { /* tainted canvas etc. → keep default */ }
     if (wmOn) drawWorldmap();
   };
-  img.onerror = () => { wmLoading = false; if (wmOn) setTimeout(loadWorldmap, 1500); }; // 503 while building → retry
-  img.src = "worldmap.png?v=2";
+  const src = "worldmap.png?v=2" + (facet ? "&facet=" + facet : "");
+  // 503 while building → retry. An <img> cannot tell that from a 404, so ask.
+  img.onerror = async () => {
+    const gone = await fetch(src).then((r) => r.status === 404, () => false);
+    if (gone) { wmImages.set(facet, "missing"); if (wmOn) drawWorldmap(); return; }
+    wmImages.delete(facet);
+    if (wmOn) setTimeout(loadWorldmap, 1500);
+  };
+  img.src = src;
 }
 let wmMenuWired = false;
 function openWorldmap() {
@@ -665,7 +692,8 @@ function drawWorldmap() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   // Fill out-of-map area with sea, not black, so the iso diamond's corners blend.
   ctx.fillStyle = wmOcean; ctx.fillRect(0, 0, w, h);
-  if (!wmImg) { ctx.fillStyle = "#9aa0a6"; ctx.font = "14px monospace"; ctx.fillText("rendering world map…", 16, 26); return; }
+  if (!wmImg) { ctx.fillStyle = "#9aa0a6"; ctx.font = "14px monospace"; ctx.fillText(wmImages.get(facetShown()) === "missing" ? "The client files have no such map." : "rendering world map…", 16, 26); return; }
+  const here = mapIsHere(), britannia = facetShown() < 2;
   const px = scene && scene.player ? scene.player.x : 0;
   const py = scene && scene.player ? scene.player.y : 0;
   const [cx, cy] = wmCenterTile();           // free view: not necessarily the player
@@ -691,7 +719,7 @@ function drawWorldmap() {
     wmLabelBoxes.push({ l, r, t, b }); return true;
   };
   // place-name labels (cull off-canvas; fade names when zoomed far out).
-  if (s >= 0.6 && wmOpts.places) {
+  if (s >= 0.6 && wmOpts.places && britannia) {
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.font = "11px ui-monospace, monospace"; ctx.lineWidth = 2.5;
     for (const [lx, ly, name] of PLACES) {
@@ -704,7 +732,7 @@ function drawWorldmap() {
   }
   // points of interest (filtered by enabled category); drawn UNDER the user
   // markers + player dot so those stay on top. Draw-only — never blocks clicks.
-  if (wmOpts.pois && wmPois && wmPois.length) {
+  if (wmOpts.pois && britannia && wmPois && wmPois.length) {
     const showLabels = s >= 1.2;
     ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.font = "10px ui-monospace, monospace";
     for (const p of wmPois) {
@@ -721,9 +749,11 @@ function drawWorldmap() {
       }
     }
   }
+  drawMapFiles(ctx, w, h);
   // user markers: a cyan pin + label, drawn over everything.
   ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.font = "11px ui-monospace, monospace";
   for (const mk of (wmOpts.markers ? wmMarkers : [])) {
+    if ((mk.map ?? facetShown()) !== facetShown()) continue;   // markers from before facets show everywhere
     const [sx, sy] = wmWorldToScreen(mk.x, mk.y, w, h);
     if (sx < -20 || sy < -20 || sx > w + 20 || sy > h + 20) continue;
     ctx.fillStyle = "#39d0ff"; ctx.strokeStyle = "#04121a"; ctx.lineWidth = 1.5;
@@ -738,7 +768,7 @@ function drawWorldmap() {
   // you cannot see and omits the rest, so anyone still in view is already a
   // mobile on the game canvas and never appears here. Drawn under the player dot
   // and over the POI/user markers.
-  const tracked = wmOpts.tracked && scene && scene.tracked;
+  const tracked = here && wmOpts.tracked && scene && scene.tracked;
   if (tracked) {
     const myMap = (scene.facet | 0) || 0;
     ctx.textAlign = "left"; ctx.textBaseline = "middle";
@@ -754,13 +784,13 @@ function drawWorldmap() {
         ctx.beginPath(); ctx.arc(sx, sy, 3.5, 0, 7); ctx.fill(); ctx.stroke();
         // Guild records carry a health percentage; party records have no such
         // field, so `hits` is absent rather than 0 and no bar is drawn.
-        if (typeof t.hits === "number") {
+        if (wmOpts.bars && typeof t.hits === "number") {
           const frac = Math.max(0, Math.min(1, t.hits / 100));
           ctx.fillStyle = "rgba(8,11,16,.75)"; ctx.fillRect(sx - 6, sy + 5, 12, 3);
           ctx.fillStyle = frac > 0.5 ? "#5fd35f" : frac > 0.2 ? "#e0c25f" : "#e05f5f";
           ctx.fillRect(sx - 6, sy + 5, 12 * frac, 3);
         }
-        const nm = partyMemberName(t.serial);
+        const nm = wmOpts.names && partyMemberName(t.serial);
         if (nm) {
           ctx.strokeStyle = "rgba(0,0,0,.85)";
           ctx.strokeText(nm, sx + 6, sy); ctx.fillStyle = "#dfe6ee"; ctx.fillText(nm, sx + 6, sy);
@@ -774,7 +804,7 @@ function drawWorldmap() {
   // — the same dots the minimap draws, on the map that can actually be zoomed
   // out far enough for them to mean something. In-view only: `scene.mobiles` is
   // everything the server has told us about, and there is no other source.
-  if (wmOpts.mobiles) {
+  if (wmOpts.mobiles && here) {
     const meSerial = (scene && scene.player && scene.player.serial) >>> 0;
     for (const mb of ((scene && scene.mobiles) || [])) {
       if ((mb.serial >>> 0) === meSerial) continue;   // the player has their own marker below
@@ -784,6 +814,7 @@ function drawWorldmap() {
       ctx.beginPath(); ctx.arc(sx, sy, 2.5, 0, 7); ctx.fill();
     }
   }
+  drawMapExtras(ctx, w, h, here);
   // "Go to location…" destination (ClassicUO's aquamarine `_gotoMarker`).
   if (wmGoto) {
     const [gx, gy] = wmWorldToScreen(wmGoto.x, wmGoto.y, w, h);
@@ -796,21 +827,24 @@ function drawWorldmap() {
   }
   // Player marker. Pinned, this is the canvas centre by construction; in free
   // view the player is wherever they actually are, possibly off-screen.
-  const [mx, my] = wmWorldToScreen(px, py, w, h);
-  ctx.fillStyle = "#ff4d4d"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.arc(mx, my, 4, 0, 7); ctx.fill(); ctx.stroke();
+  if (here) {
+    const [mx, my] = wmWorldToScreen(px, py, w, h);
+    ctx.fillStyle = "#ff4d4d"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(mx, my, 4, 0, 7); ctx.fill(); ctx.stroke();
+  }
   // coordinate readouts (player + cursor), ClassicUO-style. Free view adds a
   // third line, because a map that has stopped following you needs to say so —
   // otherwise an unpinned map just looks like one that stopped updating.
   if (!wmOpts.coords) return;
   ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.font = "12px ui-monospace, monospace";
   const lines = 1 + (wmMouse ? 1 : 0) + (wmFree ? 1 : 0);
-  ctx.fillStyle = "rgba(8,11,16,.7)"; ctx.fillRect(8, 8, 168, 4 + lines * 16);
+  ctx.fillStyle = "rgba(8,11,16,.7)"; ctx.fillRect(8, 8, wmOpts.sextant ? 330 : 168, 4 + lines * 16);
   let ty = 12;
-  ctx.fillStyle = "#e8ecf2"; ctx.fillText(`you  (${px}, ${py})`, 14, ty); ty += 16;
+  const at = (x, y) => (wmOpts.sextant ? `(${x}, ${y})  ${sextantText(x, y)}` : `(${x}, ${y})`);
+  ctx.fillStyle = "#e8ecf2"; ctx.fillText(`you  ${at(px, py)}`, 14, ty); ty += 16;
   if (wmMouse) {
     const [wx, wy] = wmScreenToWorld(wmMouse.x, wmMouse.y, w, h);
-    ctx.fillStyle = "#9aa0a6"; ctx.fillText(`cur  (${wx}, ${wy})`, 14, ty); ty += 16;
+    ctx.fillStyle = "#9aa0a6"; ctx.fillText(`cur  ${at(wx, wy)}`, 14, ty); ty += 16;
   }
   if (wmFree) {
     ctx.fillStyle = "#7fffd4"; ctx.fillText(`free (${wmFree.x}, ${wmFree.y})`, 14, ty);
@@ -822,7 +856,7 @@ function wmAddMarkerAt(sx, sy, w, h) {
   const [wx, wy] = wmScreenToWorld(sx, sy, w, h);
   const name = window.prompt(`Marker at (${wx}, ${wy}) — name:`, "");
   if (name === null) return;
-  wmMarkers.push({ x: wx, y: wy, name: name.trim() });
+  wmMarkers.push({ x: wx, y: wy, name: name.trim(), map: facetShown() });
   saveMarkers(); drawWorldmap();
 }
 function wmRemoveMarkerNear(sx, sy, w, h) {
@@ -959,7 +993,9 @@ function refreshInfoBar(s, force) {
     lab.className = "ib-l"; lab.textContent = f.label;
     const val = document.createElement("span");
     val.textContent = f.get(p);
-    val.style.color = f.warn && f.warn(p) ? "#e5484d" : f.color;
+    const color = f.warn && f.warn(p) ? "#e5484d" : f.color;
+    if (settings.infoLine && f.key !== "noto") val.style.borderBottom = "2px solid " + color;
+    else val.style.color = color;
     el.appendChild(lab); el.appendChild(val);
     host.appendChild(el);
   }
@@ -1071,6 +1107,12 @@ function cbFind(g, hue) {
 // marks sitting exactly on target.
 function cbText(amount, cmp) {
   const d = amount - (cmp | 0);
+  // CounterBarAbbreviatedAmount: shorten from 1,000. Floor, never round up —
+  // 1,999 bandages must not read as 2K.
+  if (settings.counterAbbrev && !cmp && d >= settings.counterFrom) {
+    const [unit, name] = d >= 1e6 ? [1e6, "M"] : [1000, "K"];
+    return Math.floor(d / unit * 10) / 10 + name;
+  }
   if (!cmp) return d === 1 ? "" : String(d);
   return (d === 0 ? "±" : d > 0 ? "+" : "") + d;
 }
@@ -1207,7 +1249,7 @@ function refreshCounterBar(force) {
     // ClassicUO tints the cell on a change and fades it over 5s — icelight for a
     // gain, firelight for a loss. Worth keeping: it is what tells you a reagent
     // was just spent when the bar is at the edge of your eye.
-    if (had != null && amount !== had && !force) {
+    if (settings.counterFlash && had != null && amount !== had && !force) {
       cell.style.transition = "none";
       cell.style.background = amount > had ? "rgba(70, 167, 88, .35)" : "rgba(229, 72, 77, .35)";
       void cell.offsetWidth;                       // commit the jump before transitioning off it
@@ -1526,7 +1568,6 @@ function inspectDump() {
 // Session-only, like ClassicUO's own default (`Profile.SaveHealthbars` is false):
 // restoring a wall of grey bars for serials that no longer exist is worse than
 // starting empty.
-const HB_TILE_X = 100, HB_TILE_Y = 100;   // ClassicUO DragSelectStartX/Y (Profile.cs:209)
 const HB_STEP = 4;                        // px between auto-tiled bars
 // A three-line (party) bar's height. Single-line bars tile with a small gap
 // rather than being measured — the alternative is a forced reflow per bar while
@@ -1553,31 +1594,21 @@ function hbMobile(s, serial) {
 // persists geometry keyed on the element id, and these windows are per-serial and
 // session-only, so there is no id worth keying on.
 function hbDrag(win, handle) {
-  handle.addEventListener("mousedown", (e) => {
-    if (e.button !== 0 || (e.target.classList && e.target.classList.contains("hb-close"))) return;
-    e.preventDefault(); e.stopPropagation();
-    hbarsEl().appendChild(win);                       // clicked bar comes to the front
-    const r = win.getBoundingClientRect();
-    const dx = e.clientX - r.left, dy = e.clientY - r.top;
-    const move = (ev) => {
-      win.style.left = Math.max(0, Math.min(window.innerWidth - 40, ev.clientX - dx)) + "px";
-      win.style.top = Math.max(0, Math.min(window.innerHeight - 20, ev.clientY - dy)) + "px";
-    };
-    const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", up);
-  });
+  dragFloating(win, handle, ".hb-win", saveHealthBars);
 }
 // Where the next auto-tiled bar goes (drag-select spawns a row of them).
 // ClassicUO walks DOWN from DragSelectStartY and starts a new COLUMN when it
 // runs off the bottom (GameSceneInputHandler.cs:220-231).
 function hbNextTile() {
-  let x = HB_TILE_X, y = HB_TILE_Y;
-  const h = HB_ROW_H;
+  let x = settings.dragSelX, y = settings.dragSelY;
+  // DragSelectAsAnchor: no gap, so the bars touch and move as one group.
+  const last = settings.dragSelGroup && [...pinnedBars.values()].pop();
+  const h = (last && last.el.offsetHeight) || HB_ROW_H, gap = settings.dragSelGroup ? 0 : HB_STEP;
+  const wide = (last && last.el.offsetWidth) || 130;
   for (let i = 0; i < pinnedBars.size; i++) {
-    y += h + HB_STEP;
-    if (y >= window.innerHeight - 60) { y = HB_TILE_Y; x += 130; }
-    if (x >= window.innerWidth - 60) { x = HB_TILE_X; }
+    y += h + gap;
+    if (y >= window.innerHeight - 60) { y = settings.dragSelY; x += wide; }
+    if (x >= window.innerWidth - 60) { x = settings.dragSelX; }
   }
   return { x, y };
 }
@@ -1587,6 +1618,7 @@ function pinHealthBar(serial, x, y) {
   serial = serial >>> 0;
   const existing = pinnedBars.get(serial);
   if (existing) { hbarsEl().appendChild(existing.el); return existing; }
+  if (scene && scene.player && (scene.player.serial >>> 0) === serial) keepOneStatus("bar");
   const pos = (x == null || y == null) ? hbNextTile() : { x, y };
   const el = document.createElement("div");
   el.className = "hb-win";
@@ -1618,6 +1650,7 @@ function pinHealthBar(serial, x, y) {
   // (BaseHealthBarGump ctor, :34) — without it a mobile we have never queried
   // shows a bar with no numbers in it.
   sendInput("statusreq:" + serial);
+  saveHealthBars();
   refreshHealthBars(scene);
   return rec;
 }
@@ -1626,11 +1659,13 @@ function closeHealthBar(serial) {
   if (!rec) return;
   rec.el.remove();
   pinnedBars.delete(serial >>> 0);
+  saveHealthBars();
 }
 // ClassicUO MacroType.CloseAllHealthBars.
 function closeAllHealthBars() {
   for (const rec of pinnedBars.values()) rec.el.remove();
   pinnedBars.clear();
+  saveHealthBars();
 }
 // Repaint every pinned bar from the scene. Called once per poll (from `hud`),
 // not per frame: these are DOM nodes and nothing in them changes faster than the
@@ -1644,6 +1679,9 @@ function refreshHealthBars(s) {
     // keeps the last name we knew rather than closing itself (:390-460, and
     // CloseHealthBarType defaults to 0 = never auto-close).
     const gone = !mob && !party;
+    // CloseHealthBarType: 1 closes on leaving range, 2 on death.
+    const empty = mob && (mob.hitsMax | 0) > 0 && (mob.hits | 0) === 0;
+    if ((settings.closeBars === "range" && gone) || (settings.closeBars === "dead" && empty)) { closeHealthBar(serial); continue; }
     const name = (mob && mob.name) || (party && party.name) || rec.name || "unknown";
     if (name !== rec.name) { rec.nameEl.textContent = name; rec.name = name; }
     const hits = mob ? (mob.hits | 0) : party ? (party.hits | 0) : 0;
@@ -1697,9 +1735,8 @@ function doDragSelect(x1, y1, x2, y2) {
     // decides whether double-clicking opens a paperdoll).
     if (settings.dragSelectHumanoids && !((m.body | 0) >= 400 && (m.body | 0) <= 407)) continue;
     // `DragSelectHostileOnly` skips Ally / Innocent / Invulnerable. Upstream also
-    // skips `IsRenamable` (your own pets); the wire never gives us that bit, so a
-    // tamed follower with a hostile notoriety can still be swept up here.
-    if (settings.dragSelectHostile && ((m.noto | 0) === 1 || (m.noto | 0) === 2 || (m.noto | 0) === 7)) continue;
+    // skips `IsRenamable`, your own pets.
+    if (settings.dragSelectHostile && (m.ren || (m.noto | 0) === 1 || (m.noto | 0) === 2 || (m.noto | 0) === 7)) continue;
     const st = anim.get("m" + serial);
     if (!st) continue;                              // not interpolated yet / left view
     const cx = (app.stage.x + isoX(st.rx, st.ry) * camZoom) * fx;

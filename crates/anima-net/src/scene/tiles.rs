@@ -108,6 +108,8 @@ pub(super) const FLAG_FOLIAGE: u64 = 0x2_0000;
 /// Neighbouring bit worth knowing, since it bit us once: `Wet` is **0x80**
 /// (`TileDataLoader.cs:441`), and 109 of the 272 carry both.
 pub(super) const FLAG_TRANSLUCENT: u64 = 0x8;
+/// ClassicUO `TileFlag.Wet`: ponds, rivers and shorelines drawn as statics.
+pub(super) const FLAG_WET: u64 = 0x80;
 
 /// `TileFlag.Transparent` (**0x4**, `TileDataLoader.cs:421`) — NOT its 0x8
 /// neighbour above. ClassicUO reads it in exactly one place we care about:

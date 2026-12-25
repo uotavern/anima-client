@@ -480,7 +480,7 @@ pub(super) fn char_status(world: &mut World, frame: &[u8]) -> PResult<()> {
     let name = r.fixed_ascii(30)?;
     let hits = r.u16()?;
     let hits_max = r.u16()?;
-    r.skip(1)?; // name_change_flag
+    let renamable = r.u8()? != 0;
     let flag = r.u8()?;
 
     let is_self = world.is_player(serial);
@@ -489,6 +489,7 @@ pub(super) fn char_status(world: &mut World, frame: &[u8]) -> PResult<()> {
         m.name = name;
         m.hits = hits;
         m.hits_max = hits_max;
+        m.renamable = renamable;
     }
 
     if is_self && flag >= 1 {

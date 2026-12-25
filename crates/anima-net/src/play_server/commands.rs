@@ -122,7 +122,8 @@ pub(super) fn parse_house_design_command(body: &str) -> Option<Action> {
 /// `partykick:<member>` (leader-only remove) · `partytell:<member>:<text>`
 /// (private party message) · `partyloot:<0|1>` (let the party loot our corpse) ·
 /// `statusreq[:<serial>]` (0x34 type 4; omitted = self, a party member's serial
-/// makes the server answer with their real mana/stam) ·
+/// makes the server answer with their real mana/stam) · `viewrange:<5..24>` (0xC8) ·
+/// `speechhue:<mode>:<0..3000>` · `publichouse:<0|1>` (0xFB) ·
 /// `prompt:<text>` / `promptcancel`
 /// (answer/cancel a pending 0x9A ASCII / 0xC2 Unicode server text prompt) ·
 /// `tipnav:<seq>:<0|1>` / `tipclose:<seq>` (previous/next or dismiss an exact
@@ -174,6 +175,17 @@ pub(super) fn parse_command(body: &str) -> Option<Action> {
             text: arg.to_string(),
             mode: SpeechMode::from_name(cmd)?,
         }),
+        // speechhue:<mode>:<0..3000> — the hue that mode is spoken in from now on.
+        "speechhue" => {
+            let (mode, hue) = arg.split_once(':')?;
+            let hue: u16 = hue.parse().ok()?;
+            (hue <= 3000).then_some(Action::SpeechHue {
+                mode: SpeechMode::from_name(mode)?,
+                hue,
+            })
+        }
+        // publichouse:<0|1> — whether to be shown public houses' contents (0xFB).
+        "publichouse" => Some(Action::PublicHouseContent { show: arg == "1" }),
         "party" => Some(Action::PartySay {
             text: arg.to_string(),
         }),
@@ -555,6 +567,13 @@ pub(super) fn parse_command(body: &str) -> Option<Action> {
         "partyloot" => Some(Action::PartySetCanLoot {
             can_loot: arg == "1" || arg == "on",
         }),
+        // viewrange:<5..24> — how far out the server describes things (0xC8).
+        "viewrange" => {
+            let range: u8 = arg.parse().ok()?;
+            (5..=24)
+                .contains(&range)
+                .then_some(Action::ViewRange { range })
+        }
         // statusreq[:<serial>] — 0x34 MobileQuery type 4. Omitted/0 = ourselves.
         //
         // This comment used to claim that asking about a fellow party member is
@@ -882,6 +901,23 @@ mod command_tests {
     }
 
     #[test]
+    fn speech_hue_and_house_content_commands() {
+        assert_eq!(
+            parse_command("speechhue:yell:33"),
+            Some(Action::SpeechHue {
+                mode: SpeechMode::Yell,
+                hue: 33,
+            })
+        );
+        assert_eq!(parse_command("speechhue:shout:33"), None);
+        assert_eq!(parse_command("speechhue:yell:3001"), None);
+        assert_eq!(
+            parse_command("publichouse:1"),
+            Some(Action::PublicHouseContent { show: true })
+        );
+    }
+
+    #[test]
     fn speech_commands_carry_their_message_type() {
         for (cmd, mode) in [
             ("say", SpeechMode::Say),
@@ -1115,6 +1151,12 @@ mod command_tests {
             parse_command("partyloot:0"),
             Some(Action::PartySetCanLoot { can_loot: false })
         );
+        assert_eq!(
+            parse_command("viewrange:12"),
+            Some(Action::ViewRange { range: 12 })
+        );
+        assert_eq!(parse_command("viewrange:4"), None);
+        assert_eq!(parse_command("viewrange:25"), None);
         // statusreq with no argument = the self sentinel the driver resolves.
         assert_eq!(
             parse_command("statusreq"),

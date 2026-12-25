@@ -14,6 +14,7 @@ function stopNow() { if (wasMoving) { sendInput("stop"); wasMoving = false; } }
 function releaseMoveKeys() {
   held.clear();
   rightDown = false;
+  autoWalk = false;
   shiftHeld = false;
   if (rmbEntity) {
     if (rmbEntity.timer) { clearTimeout(rmbEntity.timer); rmbEntity.timer = null; }
@@ -33,10 +34,10 @@ function endRightMouse(clientX, clientY) {
   // `rightDown` is set by the canvas's own mousedown, `rmbEntity` by a PIXI
   // entity press, and a press on a DOM panel sets neither.
   if (rightDown || rmbEntity) stopFollowing();
-  rightDown = false;
+  if (!autoWalk) rightDown = false;
   if (rmbEntity) {
     if (rmbEntity.timer) { clearTimeout(rmbEntity.timer); rmbEntity.timer = null; }
-    if (!rmbEntity.steering) {
+    if (!rmbEntity.steering && (!settings.shiftMenu || shiftHeld)) {
       lastMenuX = clientX; lastMenuY = clientY;
       undismissDialog("popup", rmbEntity.serial >>> 0);
       sendInput("popupreq:" + rmbEntity.serial);
@@ -158,6 +159,7 @@ function onEntityPointerDown(serial, e, isItem) {
   // IS the target cursor, so arming one cancels the other.
   if (ignorePick) { ignoreMobile(serial); armIgnorePick(false); return; }
   if (inspectPick) { inspectPicked({ serial }); return; }
+  if (grabClicked(serial, isItem)) return;
   if (scene && scene.target && scene.target.active === 1 && !targetUIHidden) {
     targetConsumedAt = performance.now();
     // A harmful cursor aimed at an innocent (or a beneficial one at a criminal)
@@ -674,7 +676,7 @@ function updateTargetUI() {
                                                              : "Select a target…")
       + "   ( Esc to cancel · F last · V self )";
   }
-  if (!show) { clearTargetHighlight(); hideCriminalConfirm(); }   // resolved/cancelled → drop highlight + any confirm
+  if (!show) { if (!settings.highlight) clearTargetHighlight(); hideCriminalConfirm(); }   // resolved/cancelled → drop highlight + any confirm
 }
 // While a target cursor is active, the entity (mobile or world item) under the cursor
 // is tinted gold so the player can see exactly what they're about to target. Only one
@@ -689,7 +691,7 @@ function clearTargetHighlight() {
   targetHL = null;
 }
 function targetHighlightOn(sp) {
-  if (!targetingActive() || !sp || (targetHL && targetHL.sp === sp)) return;
+  if (!(targetingActive() || settings.highlight) || !sp || (targetHL && targetHL.sp === sp)) return;
   clearTargetHighlight();
   targetHL = { sp, tint: sp.tint };
   sp.tint = TARGET_HL_TINT;
@@ -781,12 +783,14 @@ function findBandage() {
 function bandageSelf() {
   const b = findBandage();
   if (!b) { addSysMessage("You have no bandages."); return; }
+  if (settings.oldBandage) { bandageByCursor(b, scene.player.serial >>> 0); return; }
   sendInput("bandage:" + b);
 }
 function bandageLastTarget() {
   if (!lastTargetInfo || lastTargetInfo.serial == null) { addSysMessage("No last target."); return; }
   const b = findBandage();
   if (!b) { addSysMessage("You have no bandages."); return; }
+  if (settings.oldBandage) { bandageByCursor(b, lastTargetInfo.serial); return; }
   sendInput("bandage:" + b + ":" + lastTargetInfo.serial);
 }
 // ClassicUO MacroType.AttackSelectedTarget. Our own remembered target is the
@@ -928,6 +932,7 @@ window.addEventListener("keydown", (e) => {
   if (isTypingTarget(e.target)) return;
   if (e.ctrlKey || e.altKey || e.metaKey) return;    // plain / Shift only
   if (typeof macroFor === "function" && macroFor(e)) return;  // a user macro owns this combo
+  if (settings.noHotkeys) return;
   switch (e.code) {
     case "KeyF": e.preventDefault(); e.shiftKey ? attackLastTarget() : targetLast(); return;
     case "KeyV": if (e.shiftKey) return; e.preventDefault(); targetSelf(); return;
