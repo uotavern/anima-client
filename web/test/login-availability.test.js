@@ -123,3 +123,14 @@ test("new failures on the new target remain visible even with an identical messa
   eq(el("lg-msg").textContent, "Login failed: global startup failure");
 });
 
+
+test("a page opened from another device connects without profiles", async () => {
+  const { ctx, calls, el } = fixture(url => url === "launcher" ? { ok: false, status: 403, json: async () => { throw new Error("not JSON"); } } : {});
+  await ctx.flush();
+  ok(!el("lg-go").disabled); ok(!el("lg-pass").disabled); ok(el("lg-save-server").disabled); ok(el("lg-retry-profiles").hidden);
+  el("lg-user").value = "lan-account"; el("lg-pass").value = "fixture-password"; el("lg-host").value = "10.0.0.5"; el("lg-port").value = "2594"; el("lg-shard").value = "0";
+  el("lg-go").click(); await ctx.flush();
+  const login = JSON.parse(calls.find(c => c.url === "login").init.body);
+  eq(login.host, "10.0.0.5"); eq(login.username, "lan-account"); eq(login.account_id, null);
+  eq(calls.filter(c => c.url === "launcher" && c.init.body).length, 0, "nothing is saved");
+});

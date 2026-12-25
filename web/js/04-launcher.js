@@ -3,6 +3,10 @@ const LAUNCHER_SELECTION_KEY = "anima.launcher.selection.v1";
 let launcherData = { servers: [], accounts: [], passwords: false, persistent: false };
 let launcherServerId = "", launcherAccountId = "";
 let launcherReady = false, launcherWorking = false, launcherConnecting = false;
+// The page was opened from another device (ANIMA_BIND): profiles are refused
+// there for good, so connecting has to work without them.
+let launcherOff = false;
+const LAUNCHER_PLAIN_FIELDS = ["lg-user", "lg-pass", "lg-host", "lg-port", "lg-shard"];
 let launcherInitPromise = null, launcherAuthKey = "";
 let launcherSelection = { server: "", accounts: {} };
 let launcherRecoverable = false, launcherWorldsPreview = null, launcherFileGeneration = 0, launcherDownloadUrl = null;
@@ -15,7 +19,7 @@ const launcherServer = () => launcherData.servers.find(s => s.id === launcherSer
 const launcherAccount = () => launcherData.accounts.find(a => a.id === launcherAccountId && a.server_id === launcherServerId);
 const launcherValue = id => (launcherEl(id)?.value || "").trim();
 function launcherBusy() { return launcherWorking || launcherConnecting; }
-function launcherLoginBlocked() { return !launcherReady || launcherBusy(); }
+function launcherLoginBlocked() { return !(launcherReady || launcherOff) || launcherBusy(); }
 function launcherDate(time) { return time ? new Date(time).toLocaleString() : "Not yet"; }
 function launcherRememberSelection() {
   launcherSelection.server = launcherServerId;
@@ -35,6 +39,7 @@ async function launcherRawRequest(body) {
   if (!res.ok) {
     const error = new Error(data.error || "Profile storage is unavailable. Reopen Anima and try again.");
     error.recoverable = data.recoverable === true;
+    error.refused = res.status === 403;
     throw launcherUnavailable(error);
   }
   return data;
@@ -49,7 +54,7 @@ async function launcherCommand(body) {
 }
 function launcherSetBusy(value) {
   launcherWorking = value;
-  for (const el of document.querySelectorAll("#lg-account-fields input, #lg-account-fields select, #lg-account-fields textarea, #lg-account-fields button, #lg-library button")) el.disabled = value || launcherConnecting || !launcherReady;
+  for (const el of document.querySelectorAll("#lg-account-fields input, #lg-account-fields select, #lg-account-fields textarea, #lg-account-fields button, #lg-library button")) el.disabled = value || launcherConnecting || !(launcherReady || launcherOff && LAUNCHER_PLAIN_FIELDS.includes(el.id));
   launcherPasswordHint();
   const refresh = launcherEl("lg-refresh-server");
   if (refresh) refresh.disabled = value || launcherConnecting || !launcherServer() || !launcherReady;
@@ -58,7 +63,7 @@ function launcherSetBusy(value) {
     launcherEl("lg-remove-account").disabled = !launcherAccount() || launcherConnecting || !launcherReady;
   }
   const retry = launcherEl("lg-retry-profiles");
-  if (retry) { retry.hidden = launcherReady; retry.disabled = value; }
+  if (retry) { retry.hidden = launcherReady || launcherOff; retry.disabled = value; }
   launcherBackupState();
   if (typeof updateLoginProfileAvailability === "function") updateLoginProfileAvailability();
 }
@@ -189,6 +194,10 @@ async function launcherAction(action, message) {
 }
 async function launcherPrepareLogin() {
   if (launcherInitPromise) await launcherInitPromise;
+  if (launcherOff) {
+    const { host, port, shard } = launcherServerForm();
+    return { account_id: null, host, port, shard, ...launcherAccountCredentials() };
+  }
   if (!launcherReady) throw new Error("Profiles are not available. Reopen Anima before connecting.");
   launcherSetBusy(true);
   try {
@@ -276,7 +285,7 @@ function initLauncher() {
   launcherLoadProfiles();
 }
 function launcherLoadProfiles() {
-  launcherReady = false; launcherRecoverable = false;
+  launcherReady = false; launcherOff = false; launcherRecoverable = false;
   launcherSetBusy(true);
   launcherInitPromise = (async () => {
     try {
@@ -287,6 +296,8 @@ function launcherLoadProfiles() {
       launcherText("lg-storage-note", launcherData.persistent ? "Saved on this device, shared by your Anima windows." : "Profiles last for this session only.");
     } catch (e) {
       launcherRecoverable = e.recoverable === true;
+      launcherOff = e.refused === true;
+      if (launcherOff) { launcherText("lg-storage-note", "Saved servers and accounts are only available on the computer running Anima. You can connect without saving."); return; }
       launcherText("lg-profile-msg", e.message); launcherText("lg-storage-note", "Profiles could not be loaded. Existing files have not been changed.");
       if (launcherRecoverable) launcherEl("lg-backup-tools").open = true;
     }
