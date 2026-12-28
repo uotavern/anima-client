@@ -15,6 +15,13 @@ let tipSerial = null;         // entity currently hovered (number)
 // "no draw" is UO's placeholder name for invisible blocker/decoration objects
 // (light sources, region markers, nodraw tiles). Never surface it as a label.
 function isNoDraw(s) { return /^\s*no[\s_]?draw\s*$/i.test(String(s || "")); }
+// A property may carry the small HTML that server dialogs do (a seller's <br>).
+function tipLine(text, cls) {
+  const d = document.createElement("div");
+  d.className = cls;
+  if (/<[a-z/]/i.test(text)) d.appendChild(renderGumpHtml(text)); else d.textContent = text;
+  return d;
+}
 function showTipLines(lines) {
   const t = document.getElementById("tip");
   if (!t) return;
@@ -22,15 +29,22 @@ function showTipLines(lines) {
   lines = (lines || []).filter((ln) => ln && !isNoDraw(ln));
   if (!lines.length) { t.style.display = "none"; return; }
   t.innerHTML = "";
-  lines.forEach((ln, i) => {
-    const d = document.createElement("div");
-    d.textContent = ln;
-    d.className = i === 0 ? "tip-name" : "tip-mod";
-    t.appendChild(d);
-  });
+  lines.forEach((ln, i) => t.appendChild(tipLine(ln, i === 0 ? "tip-name" : "tip-mod")));
   t.style.display = "block";
+  placeTip();
 }
 function showTip(txt) { showTipLines([txt]); }
+// Beside the pointer, and wholly on the screen (ClassicUO Tooltip.Draw). The place is
+// kept while nothing shows, since the text may only arrive once the pointer rests.
+let tipX = 0, tipY = 0;
+function placeTip(x = tipX, y = tipY) {
+  tipX = x; tipY = y;
+  const t = document.getElementById("tip");
+  if (!t || t.style.display !== "block") return;
+  const r = t.getBoundingClientRect(), zoom = (settings.tipZoom || 100) / 100;
+  t.style.left = Math.max(0, Math.min(x + 14, innerWidth - r.width - 4)) / zoom + "px";
+  t.style.top = Math.max(0, Math.min(y + 10, innerHeight - r.height - 4)) / zoom + "px";
+}
 function hideTip() { const t = document.getElementById("tip"); if (t) t.style.display = "none"; }
 let tipShowAt = 0;             // TooltipDelayBeforeDisplay: nothing shows before this
 // A shard without property lists (before AOS) never answers, so meanwhile, or for
@@ -132,17 +146,19 @@ function renderEquipTip() {
   const serial = (+ic.dataset.serial) >>> 0, layer = +ic.dataset.layer | 0, hue = +ic.dataset.hue | 0;
   const lines = scene && scene.opl ? scene.opl[serial] : null;
   const name = (lines && lines[0]) || EQUIP_SLOTS[layer] || ("Layer " + layer);
-  let html = `<div class="tip-name">${esc(name)}</div>`;
+  let html = "";
   if (hue) {
     const hx = hueHex(hue);
     html += `<div class="tip-mod"><span class="tip-sw" style="background:${hx || "#777"}"></span>Hue ${hue & 0x3FFF}</div>`;
   }
-  if (lines && lines.length > 1) {
-    for (let i = 1; i < lines.length; i++) html += `<div class="tip-mod">${esc(lines[i])}</div>`;
-  } else if (layer === 11) html += '<div class="tip-mod">hairstyle</div>';
+  if (lines && lines.length > 1) { /* its own lines, below */ }
+  else if (layer === 11) html += '<div class="tip-mod">hairstyle</div>';
   else if (layer === 16) html += '<div class="tip-mod">facial hair</div>';
   t.innerHTML = html;
+  t.insertBefore(tipLine(name, "tip-name"), t.firstChild);
+  for (const line of (lines || []).slice(1)) t.appendChild(tipLine(line, "tip-mod"));
   t.style.display = "block";
+  placeTip();
 }
 // --- hovering the DOLL figure directly: per-pixel hit-test through the stacked
 // gump layers (topmost opaque pixel wins) so the cursor resolves the real item.

@@ -1059,6 +1059,32 @@ function closeContainer(serial) {
   }
   closeDialog("containers", serial);
 }
+// Walking off shuts what was left behind: the bank at the first step or turn, a
+// chest, corpse or someone's pack past three tiles (ClassicUO PlayerMobile
+// CloseBank, CloseRangedGumps). The server has shut the bank by then, so its
+// window would only refuse every click.
+const BANK_LAYER = 29, BAG_REACH = 3;
+function closeLeftContainers(s) {
+  const p = s && s.player, open = dialogWindows("containers");
+  if (!p || !open.size) return;
+  const bank = ((p.equip || []).find((e) => e.layer === BANK_LAYER) || {}).serial >>> 0;
+  const holder = new Map((s.contItems || []).map((i) => [i.serial >>> 0, i.cont >>> 0]));
+  const spot = `${p.x},${p.y},${p.dir}`;
+  for (const [serial, win] of [...open]) {
+    // Named once and now unknown: the thing itself is gone.
+    const named = !!(s.contGumps && String(serial) in s.contGumps);
+    if (win.named && !named) { closeContainer(serial); continue; }
+    win.named = named;
+    if (win.openedAt === undefined) win.openedAt = spot;
+    if (win.openedAt === spot) continue;
+    let root = serial >>> 0, banked = root === bank;
+    for (let i = 0; i < 20 && holder.has(root); i++) { root = holder.get(root); banked = banked || root === bank; }
+    if (bank && banked) { closeContainer(serial); continue; }
+    const at = root === (p.serial >>> 0) ? null
+      : [...(s.items || []), ...(s.mobiles || [])].find((o) => (o.serial >>> 0) === root);
+    if (at && Math.max(Math.abs(at.x - p.x), Math.abs(at.y - p.y)) > BAG_REACH) closeContainer(serial);
+  }
+}
 // Rebuild a container's grid only when its contents changed. Double-click an item →
 // use it; also openContainer(itemSerial) so nested bags pop open (a non-container
 // just opens an empty window the user can close — acceptable).
@@ -2218,6 +2244,17 @@ function buildGumpElement(win, e) {
     if (e.t === "radio") input.name = `g${serial >>> 0}-${e.g | 0}`;
     if (e.on) input.checked = true;
     node.appendChild(input);
+    // The server's art for its two states, over the browser's own control.
+    if (e.up && e.dn) {
+      node.classList.add("dlg-switch");
+      for (const [cls, gump] of [["sw-off", e.up], ["sw-on", e.dn]]) {
+        const img = document.createElement("img");
+        img.className = cls; img.alt = ""; img.draggable = false;
+        img.src = `gump/${gump | 0}.png`;
+        img.onerror = () => node.classList.remove("dlg-switch");
+        node.appendChild(img);
+      }
+    }
   } else if (e.t === "entry") {
     const input = document.createElement("input");
     input.type = "text";

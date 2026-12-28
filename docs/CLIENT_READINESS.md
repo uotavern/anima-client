@@ -833,3 +833,24 @@ naming a map marker still use a browser prompt.
 
 Not checked: digging up a treasure, guild wars and recruiting, finishing a quest,
 and the installed apps.
+
+## Vendors, the bank, death and leaving things behind (2026-12-26)
+
+Played through on a live local shard: dying, walking up to a healer and coming back;
+the corpse; a treasure dug up and its chest opened; a ten-kill quest accepted, finished
+and handed in; a player vendor hired, stocked, priced and dressed; the bank. Changed:
+
+- Checkboxes and radio buttons in server dialogs were the browser's own dots. The
+  layout names art for both states, which the parser dropped; it is drawn now.
+- A vendor's description showed `<br>` in the tooltip. Property lines go through the
+  same small HTML reader as dialogs, which adds no elements of the server's choosing.
+- A tooltip whose text came after the pointer had stopped opened at its previous place,
+  and one near an edge ran off the screen.
+- Bags never closed by themselves. As in ClassicUO, the bank closes at the first step
+  and a chest, corpse or someone's pack when it is more than three tiles away.
+- A second bag, shifted off the first, could hang off the screen. It is kept whole
+  until the player moves it.
+- A corpse offered its hair as loot.
+
+Not checked: buying from a player vendor as another player, a cheque or gold in the
+bank (the character had none there), guild wars and recruiting, and the installed apps.

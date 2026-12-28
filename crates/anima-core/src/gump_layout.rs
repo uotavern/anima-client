@@ -86,9 +86,13 @@ pub enum GumpElement {
         page: i64,
     },
     /// A checkbox (`checkbox`); `on` is the initial checked state (0/1).
+    ///
+    /// `off_graphic` and `on_graphic` are the art of its two states.
     Check {
         x: i64,
         y: i64,
+        off_graphic: i64,
+        on_graphic: i64,
         id: i64,
         on: i64,
         page: i64,
@@ -100,6 +104,8 @@ pub enum GumpElement {
     Radio {
         x: i64,
         y: i64,
+        off_graphic: i64,
+        on_graphic: i64,
         id: i64,
         on: i64,
         group: i64,
@@ -484,6 +490,8 @@ pub fn parse(layout: &str, text: &[String]) -> GumpLayout {
                 elements.push(GumpElement::Check {
                     x,
                     y,
+                    off_graphic: num(3),
+                    on_graphic: num(4),
                     id,
                     on: state,
                     page,
@@ -500,6 +508,8 @@ pub fn parse(layout: &str, text: &[String]) -> GumpLayout {
                 elements.push(GumpElement::Radio {
                     x,
                     y,
+                    off_graphic: num(3),
+                    on_graphic: num(4),
                     id,
                     on: state,
                     group: radio_group,
@@ -576,7 +586,13 @@ mod tests {
             other => panic!("expected Text, got {other:?}"),
         }
         match &layout.elements[3] {
-            GumpElement::Check { id, on, .. } => assert_eq!((*id, *on), (3, 1)),
+            GumpElement::Check {
+                id,
+                on,
+                off_graphic,
+                on_graphic,
+                ..
+            } => assert_eq!((*id, *on, *off_graphic, *on_graphic), (3, 1, 210, 211)),
             other => panic!("expected Check, got {other:?}"),
         }
         match &layout.elements[4] {

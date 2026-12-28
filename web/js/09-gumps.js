@@ -200,8 +200,7 @@ document.addEventListener("focusin", (e) => {
   if (!cell) return;
   hoverEntity(Number(cell.dataset.serial));
   const r = cell.getBoundingClientRect();
-  const tip = document.getElementById("tip");
-  if (tip) { tip.style.left = (r.right + 14) + "px"; tip.style.top = (r.bottom + 10) + "px"; }
+  placeTip(r.right, r.bottom);
 });
 document.addEventListener("focusout", (e) => {
   const cell = e.target.closest && e.target.closest(".cont-item[data-serial]");

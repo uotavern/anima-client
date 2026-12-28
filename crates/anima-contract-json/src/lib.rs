@@ -306,7 +306,9 @@ fn gump_element_json(e: &GumpElement) -> Value {
             };
             json!({"type": "html", "x": x, "y": y, "w": w, "h": h, "text": text, "page": page})
         }
-        GumpElement::Check { x, y, id, on, page } => {
+        GumpElement::Check {
+            x, y, id, on, page, ..
+        } => {
             json!({"type": "check", "x": x, "y": y, "id": id, "on": on, "page": page})
         }
         // `group` matters: radios are mutually exclusive only within one, so a
@@ -318,6 +320,7 @@ fn gump_element_json(e: &GumpElement) -> Value {
             on,
             group,
             page,
+            ..
         } => {
             json!({"type": "radio", "x": x, "y": y, "id": id, "on": on,
                    "group": group, "page": page})

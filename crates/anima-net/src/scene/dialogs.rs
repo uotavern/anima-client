@@ -111,20 +111,32 @@ pub(super) fn gump_element_json(e: &GumpElement, cliloc_table: Option<&Cliloc>) 
             }
             v
         }
-        GumpElement::Check { x, y, id, on, page } => {
-            json!({"t":"check","x":x,"y":y,"id":id,"on":on,"page":page})
+        GumpElement::Check {
+            x,
+            y,
+            off_graphic,
+            on_graphic,
+            id,
+            on,
+            page,
+        } => {
+            json!({"t":"check","x":x,"y":y,"up":off_graphic,"dn":on_graphic,"id":id,"on":on,
+                   "page":page})
         }
         // `g` (group): radios are mutually exclusive only within one, so the
         // renderer needs it to keep two answers to one question apart.
         GumpElement::Radio {
             x,
             y,
+            off_graphic,
+            on_graphic,
             id,
             on,
             group,
             page,
         } => {
-            json!({"t":"radio","x":x,"y":y,"id":id,"on":on,"g":group,"page":page})
+            json!({"t":"radio","x":x,"y":y,"up":off_graphic,"dn":on_graphic,"id":id,"on":on,
+                   "g":group,"page":page})
         }
         GumpElement::Entry {
             x,
