@@ -905,6 +905,37 @@ registerDialog({
 });
 
 
+// The item whose picture a press landed on, in a bag, a trade or a paperdoll: its
+// serial, or 0. Shared by the target cursor and the context menu below.
+function iconItemAt(e) {
+  const t = e.target;
+  if (!t || !t.closest) return 0;
+  const cell = t.closest(".cont-item[data-serial]");
+  if (cell) { const hit = contItemAt(e.clientX, e.clientY, cell); return hit ? Number(hit.dataset.serial) >>> 0 : 0; }
+  const worn = t.closest("#paperdoll .eq-icon[data-serial]") || (t.closest("#pd-doll") && dollImgAt(e));
+  return worn ? Number(worn.dataset.serial) >>> 0 : 0;
+}
+// A press that answered a target cursor is spent: the click it ends in must not
+// loot, open or use the item too, nor the double-click a second press makes of it.
+let iconTargetPress = false, iconTargetAt = -Infinity;
+const ICON_TARGET_MS = 500;
+// A single click on such an item asks the server for its context menu, once no
+// second click came (ClassicUO DelayedObjectClickManager). A player vendor's Buy is
+// only offered there. An item without a menu gets no answer.
+let iconMenuTimer = null;
+function cancelIconMenu() { clearTimeout(iconMenuTimer); iconMenuTimer = null; }
+function askIconMenu(serial, e) {
+  cancelIconMenu();
+  if (settings.shiftMenu && !e.shiftKey) return;
+  const x = e.clientX, y = e.clientY;
+  iconMenuTimer = setTimeout(() => {
+    iconMenuTimer = null;
+    if (cursorItem || targetingActive()) return;
+    lastMenuX = x; lastMenuY = y;
+    undismissDialog("popup", serial);
+    sendInput("popupreq:" + serial);
+  }, DBLCLICK_MS);
+}
 function setupItemDnD() {
   // Promote an armed press (world item / container icon / paperdoll icon / worn doll
   // item) into a real lift once it's unambiguously a drag: the item jumps onto the
@@ -985,6 +1016,8 @@ function setupItemDnD() {
   // placement BEFORE PIXI entity handlers / canvas steering and does nothing else.
   // Guard: if a server TARGET cursor is up, the click must answer it, so don't place.
   window.addEventListener("pointerdown", (e) => {
+    cancelIconMenu();
+    iconTargetPress = false;
     if (e.button !== 0) return;
     if (cursorItem) {
       if (liftDrag) return;       // the lifting press is still down → its pointerup resolves it
@@ -994,6 +1027,15 @@ function setupItemDnD() {
       placedAt = performance.now();
       if (placeCursorItem(e.clientX, e.clientY)) clearCursorItem();
       return;                     // invalid spot → keep holding (the item stays on the cursor)
+    }
+    if (targetingActive()) {
+      const serial = iconItemAt(e);
+      if (!serial) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      iconTargetPress = true; iconTargetAt = performance.now();
+      resolveObjectTarget(serial);
+      return;
     }
     const hitCell = e.target.closest && e.target.closest(".cont-item[data-serial]");
     const cell = hitCell && contItemAt(e.clientX, e.clientY, hitCell);
@@ -1035,7 +1077,20 @@ function setupItemDnD() {
   for (const type of ["click", "dblclick"]) {
     window.addEventListener(type, (e) => {
       if (e.__pxRetarget) return;                 // our own re-fire: let it through
-      const from = e.target.closest && e.target.closest(".cont-item[data-serial]");
+      if (!e.target.closest) return;
+      const from = e.target.closest(".cont-item[data-serial]");
+      if (!from && !e.target.closest("#paperdoll .eq-row, #pd-doll")) return;
+      if (type === "click" ? iconTargetPress : performance.now() - iconTargetAt < ICON_TARGET_MS) {
+        e.stopPropagation();
+        if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+        return;
+      }
+      if (type === "dblclick") cancelIconMenu();
+      // Not where a click already does something: loot, or a pack in the paperdoll.
+      else if (!e.target.closest(".cont-loot, .eq-row.bp") && !cursorItem && performance.now() - placedAt > DBLCLICK_MS) {
+        const serial = iconItemAt(e);
+        if (serial) askIconMenu(serial, e);
+      }
       if (!from) return;
       const real = contItemAt(e.clientX, e.clientY, from);
       if (real === from) return;
