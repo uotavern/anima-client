@@ -64,6 +64,7 @@ mod input;
 mod login;
 #[cfg(test)]
 mod session_tests;
+mod walking;
 mod worldmap_cache;
 use assets::*;
 use autowalk::*;
@@ -71,6 +72,7 @@ use commands::*;
 use http::*;
 use input::*;
 use login::*;
+use walking::*;
 
 /// Bundled copy of `web/` (renderer + PixiJS vendor lib), embedded at compile
 /// time so this crate can serve the client with no `web/` directory on disk —
@@ -1008,11 +1010,6 @@ impl PlayServer {
                 std::collections::HashMap::new();
             let mut auto_steps: u32 = 0;
             let mut last_step = Instant::now() - Duration::from_millis(AUTO_WALK_STEP_MS);
-            // Whether the last issued step was a real move (vs a turn) and where we were
-            // when we issued it — so we can detect a server deny (position didn't change).
-            let mut auto_pending_move = false;
-            let mut auto_from = (0u16, 0u16);
-            let mut auto_target = (0u32, 0u32);
             let mut auto_max_expansions = AUTO_WALK_MAX_EXPANSIONS;
             let mut auto_max_steps = AUTO_WALK_MAX_STEPS;
             // Last core 0x38 event mirrored into this loop's own auto-walk state.
@@ -1020,9 +1017,9 @@ impl PlayServer {
             let mut last_patches_gen = u64::MAX;
             // Movement (ClassicUO model): the *browser* is the pacer. Its prediction commits
             // one step per UO cadence (ClassicUO `Walker.LastStepRequestTime`) and sends one
-            // `walk` per committed step; we just execute each step once. There is no
-            // server-side pacing/`desired` window, so a key tap = exactly one step and a
-            // release stops immediately — no "한 발자국 더" overshoot.
+            // `walk` per committed step; we execute each once, waiting only while five
+            // steps are already unanswered.
+            let mut manual = ManualWalk::default();
             // diagnostics
             let mut diag_since = Instant::now();
             let mut builds = 0u32;
@@ -1033,10 +1030,9 @@ impl PlayServer {
             let mut session_end = GameSessionEnd::ConnectionLost;
             loop {
                 // Drain input. The browser paces (ClassicUO model): each `walk` is one step
-                // it already committed, so we execute it once — no `desired`/cadence here.
-                // `None` (old stop signal) is now a no-op. We still resolve CanWalk so a
-                // blocked diagonal slides along the wall, matching the browser's prediction.
+                // it already committed. `None` (old stop signal) is now a no-op.
                 while let Ok(msg) = rx.try_recv() {
+                    let walk_id = msg.walk_id();
                     let Some(msg) = msg.for_session(session.id()) else {
                         continue;
                     };
@@ -1045,33 +1041,11 @@ impl PlayServer {
                         Some(Action::Walk { dir, run }) => {
                             // A manual movement key cancels any active auto-walk route.
                             auto_goal = None;
-                            let (facing, px, py, pz) = session
-                                .world
-                                .player_mobile()
-                                .map(|p| {
-                                    (p.direction, p.pos.x as i64, p.pos.y as i64, p.pos.z as i32)
-                                })
-                                .unwrap_or((dir & 7, 0, 0, 0));
-                            let req = dir & 7;
-                            let resolved = map.as_mut().and_then(|m| {
-                                can_walk(&session.world, m, multis.as_ref(), px, py, pz, req)
+                            manual.push(WalkInput {
+                                dir,
+                                run,
+                                id: walk_id,
                             });
-                            let send = if facing == req {
-                                resolved.map(|(nd, _, _)| nd)
-                            } else {
-                                Some(resolved.map(|(nd, _, _)| nd).unwrap_or(req))
-                            };
-                            if std::env::var("ANIMA_DEBUG").is_ok() {
-                                eprintln!(
-                                "[srv {}] rx walk req={req} run={} facing={facing} -> send={:?} pos=({px},{py})",
-                                trace_t0.elapsed().as_millis(),
-                                run as u8,
-                                send
-                            );
-                            }
-                            if let Some(sd) = send {
-                                let _ = session.walk(sd, run);
-                            }
                         }
                         // Click-to-walk: set the goal. The actual stepping happens below in
                         // the loop body at the walk cadence. A far/out-of-range click is
@@ -1092,7 +1066,6 @@ impl PlayServer {
                                     auto_blocked.clear();
                                     auto_door_attempts.clear();
                                     auto_steps = 0;
-                                    auto_pending_move = false;
                                     auto_max_expansions = AUTO_WALK_MAX_EXPANSIONS;
                                     auto_max_steps = AUTO_WALK_MAX_STEPS;
                                     last_step =
@@ -1114,10 +1087,15 @@ impl PlayServer {
                             let _ = session.apply_action(&Action::Equip { serial, layer });
                         }
                         Some(other) => {
+                            if matches!(other, Action::OpenDoor) {
+                                manual.door_requested();
+                            }
                             let _ = session.apply_action(&other);
                         }
                     }
+                    dirty |= drain_walks(&mut manual, &mut session, map.as_mut(), multis.as_ref());
                 }
+                dirty |= drain_walks(&mut manual, &mut session, map.as_mut(), multis.as_ref());
                 if last_ping.elapsed().as_secs() >= 15 {
                     let _ = session.send(&[0x73, 0x00]);
                     last_ping = std::time::Instant::now();
@@ -1198,7 +1176,6 @@ impl PlayServer {
                             auto_blocked.clear();
                             auto_door_attempts.clear();
                             auto_steps = 0;
-                            auto_pending_move = false;
                             auto_max_expansions = SERVER_PATHFIND_MAX_EXPANSIONS;
                             auto_max_steps = SERVER_PATHFIND_MAX_STEPS;
                             last_step = Instant::now() - Duration::from_millis(AUTO_WALK_STEP_MS);
@@ -1208,16 +1185,24 @@ impl PlayServer {
                 }
 
                 // --- Click-to-walk advance: re-path to the goal and issue one step per
-                // walk cadence (server-paced, unlike manual browser-paced walk). Confirms
-                // have been processed by observe() above, so the player tile here is
-                // current. Cancelled by a manual Walk / new WalkTo (handled above). ---
+                // walk cadence (server-paced, unlike manual browser-paced walk). Planned
+                // from where the steps already sent will take us, so a slow link does
+                // not slow the walk. Only a tile the server really refused is routed
+                // around. Cancelled by a manual Walk / new WalkTo (handled above). ---
+                let refused = session.take_denied_tile();
+                dirty |= refused.is_some();
+                let frozen = session.world.player_mobile().is_some_and(|p| p.paralyzed);
                 if let Some((gx, gy)) = auto_goal {
-                    let here = session
+                    if let Some((x, y)) = refused.filter(|_| !frozen) {
+                        auto_blocked.insert((x as u32, y as u32));
+                    }
+                    let confirmed = session
                         .world
                         .player_mobile()
-                        .map(|p| (p.pos.x, p.pos.y, p.pos.z, p.direction));
-                    match here {
-                        Some((px, py, _, _)) if (px as u32, py as u32) == (gx, gy) => {
+                        .map(|p| (p.pos.x as u32, p.pos.y as u32));
+                    let (px, py, pz, facing) = session.predicted_pose();
+                    match confirmed {
+                        Some(at) if at == (gx, gy) => {
                             auto_goal = None; // arrived
                         }
                         // Cadence and run flag both come from live world state
@@ -1225,18 +1210,16 @@ impl PlayServer {
                         // click-to-walk no longer crawls at unmounted-walk
                         // speed. Recomputed per tick because all three inputs
                         // can change mid-route.
-                        Some((px, py, pz, facing))
-                            if last_step.elapsed()
-                                >= Duration::from_millis(walk_pacing(&session.world, true).1) =>
+                        Some(_)
+                            if (px as u32, py as u32) != (gx, gy)
+                                && !frozen
+                                && session.can_step()
+                                && last_step.elapsed()
+                                    >= Duration::from_millis(
+                                        walk_pacing(&session.world, true).1,
+                                    ) =>
                         {
                             let auto_run = walk_pacing(&session.world, true).0;
-                            // Did the previous *move* land? If our tile didn't change, the
-                            // server denied that tile → blacklist it so the re-path detours.
-                            if auto_pending_move && (px, py) == auto_from {
-                                auto_blocked.insert(auto_target);
-                            }
-                            auto_pending_move = false;
-
                             let path = map.as_mut().and_then(|m| {
                                 let mut terrain = MapTerrain {
                                     world: &session.world,
@@ -1253,42 +1236,21 @@ impl PlayServer {
                             });
                             match path {
                                 Some(p) if !p.is_empty() => {
-                                    let want = p[0].dir;
-                                    // Resolve like a manual key: a blocked diagonal slides to
-                                    // a free cardinal; a turn precedes a move on a new facing.
-                                    let resolved = map.as_mut().and_then(|m| {
-                                        can_walk(
-                                            &session.world,
-                                            m,
-                                            multis.as_ref(),
-                                            px as i64,
-                                            py as i64,
-                                            pz as i32,
-                                            want,
-                                        )
-                                    });
-                                    let send = if facing == want {
-                                        resolved.map(|(nd, _, _)| nd)
-                                    } else {
-                                        Some(resolved.map(|(nd, _, _)| nd).unwrap_or(want))
-                                    };
-                                    if let Some(sd) = send {
-                                        // A turn is not a step: sending it with
-                                        // the run flag would ask the server for a
-                                        // running turn we haven't earned.
-                                        let run = auto_run && facing == sd;
-                                        if session.walk(sd, run).unwrap_or(false) {
-                                            auto_from = (px, py);
-                                            // Same-facing = a real tile move; a facing change
-                                            // is a turn (no move) and must not count as a deny.
-                                            auto_pending_move = facing == sd;
-                                            auto_target = resolved
-                                                .map(|(_, nx, ny)| (nx as u32, ny as u32))
-                                                .unwrap_or((px as u32, py as u32));
-                                            auto_steps += 1;
-                                            if auto_steps > auto_max_steps {
-                                                auto_goal = None; // runaway guard
-                                            }
+                                    // A turn is not a step: sending it with the run
+                                    // flag would ask the server for a running turn
+                                    // we haven't earned.
+                                    let run = auto_run && facing == p[0].dir;
+                                    if send_step(
+                                        &mut session,
+                                        map.as_mut(),
+                                        multis.as_ref(),
+                                        p[0].dir,
+                                        run,
+                                        false,
+                                    ) {
+                                        auto_steps += 1;
+                                        if auto_steps > auto_max_steps {
+                                            auto_goal = None; // runaway guard
                                         }
                                     } else {
                                         // Fully blocked here. A closed door isn't a wall — it's
@@ -1423,59 +1385,7 @@ impl PlayServer {
                             session.denies
                         );
                     }
-                    // The server's ConfirmWalk (0x22) carries no Z; like ClassicUO
-                    // (Pathfinder.CalculateNewZ) the client resolves the standing Z of the
-                    // tile it stepped onto from the map — bounded by the tile it came from
-                    // and the step's direction, picking the surface/bridge nearest the
-                    // current Z with clearance. This is what makes stairs/ramps climb.
-                    let mut nz = pos.2;
-                    if let Some(m) = map.as_mut() {
-                        let dir = delta_dir(
-                            pos.0 as i64 - last_pos.0 as i64,
-                            pos.1 as i64 - last_pos.1 as i64,
-                        );
-                        if let Some(z) = calculate_new_z(
-                            &session.world,
-                            m,
-                            multis.as_ref(),
-                            pos.0 as i64,
-                            pos.1 as i64,
-                            last_pos.2 as i32,
-                            dir,
-                        ) {
-                            nz = z as i8;
-                            if let Some(p) = session.world.player_mobile_mut() {
-                                p.pos.z = nz;
-                            }
-                            // Stairs/ramps show up here as a Z change with the same (or a
-                            // 1-tile) X/Y — best-effort detail only (diagnostics, not
-                            // correctness-critical): name the static whose [z, z+height)
-                            // span covers the resolved Z if one is cheaply findable, else
-                            // just say the land surface accounts for it.
-                            if std::env::var("ANIMA_DEBUG").is_ok() && nz != last_pos.2 {
-                                let land_z = m.land(pos.0 as u32, pos.1 as u32).z;
-                                let static_note = m
-                                    .statics(pos.0 as u32, pos.1 as u32)
-                                    .into_iter()
-                                    .find(|s| {
-                                        (s.z as i32) <= z && z <= s.z as i32 + s.height as i32
-                                    })
-                                    .map(|s| {
-                                        format!(
-                                            "static g=0x{:04X} top={}",
-                                            s.graphic,
-                                            s.z as i32 + s.height as i32
-                                        )
-                                    })
-                                    .unwrap_or_else(|| "land surface accounts for it".to_string());
-                                eprintln!(
-                                "play: step dir={dir} ({},{}) z {} -> {nz} (land z={land_z}, {static_note})",
-                                pos.0, pos.1, last_pos.2
-                            );
-                            }
-                        }
-                    }
-                    last_pos = (pos.0, pos.1, nz);
+                    last_pos = pos;
                 }
                 // A new sound/damage/effect event must be reflected immediately (not on the
                 // 250ms timer), or it plays/shows late. Rebuild the scene the moment any of

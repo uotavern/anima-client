@@ -284,6 +284,7 @@ pub fn build_scene(
 
     mark("dialogs+feeds", &mut t);
     // Small parts go through serde (cheap + handles string escaping for names).
+    let (walk_x, walk_y, walk_z, walk_dir) = s.predicted_pose();
     let mut player = json!({
         "serial": p.serial,
         "x": p.pos.x, "y": p.pos.y, "z": p.pos.z, "dir": p.direction,
@@ -310,6 +311,12 @@ pub fn build_scene(
         // (`Mobile.CheckGraphicChange`). The racial-abilities book is the only
         // thing that needs it.
         "race": st.race,
+        // 0xBF/0x26 (0 normal, 1 fast on foot, 2 no running, 3 both).
+        "speedMode": st.speed_mode,
+        // Where the steps already sent lead, and the number of the last one the
+        // page asked for that this includes. The page compares it with what it
+        // predicted for that same step; `x`/`y` above trail by a round trip.
+        "walk": { "x": walk_x, "y": walk_y, "z": walk_z, "dir": walk_dir, "id": s.last_walk_id },
         // 0x11's `type >= 6` combat tail. All zero on a shard that never sends
         // it (this one), which is indistinguishable from a character with no
         // such bonuses — the same ambiguity ClassicUO lives with, since the
@@ -337,6 +344,7 @@ pub fn build_scene(
     merge_obj(&mut player, hidden_field(p.hidden));
     merge_obj(&mut player, flying_field(p.flying));
     merge_obj(&mut player, poisoned_field(p.poisoned));
+    merge_obj(&mut player, paralyzed_field(p.paralyzed));
     let sounds = json_array(&sounds_json(&s.world));
     let anims = json_array(&anims_json(&s.world));
     let tanims = json_array(&typed_anims_json(&s.world));
@@ -492,6 +500,8 @@ pub fn build_scene(
         // millisecond is several round trips.
         "pingUs": s.stats.ping_us(),
         "in": s.stats.bytes_in, "out": s.stats.bytes_out,
+        // How long the server has left us without an answer.
+        "silentMs": s.stats.silence().as_millis() as u64,
         "pin": s.stats.packets_in, "pout": s.stats.packets_out,
     });
     // The weapon special move armed for the next swing (0 = none). The bar used

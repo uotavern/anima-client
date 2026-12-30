@@ -331,15 +331,20 @@ function calculateNewZ(x, y, currentZ, direction) {
 // on its own; since the key is usually still held, that reads as "bump the
 // door, it opens, you walk through". Throttled per-door so a step refused
 // every frame (while the key is held) doesn't spam an `opendoor` packet.
+// A second request would shut the door the first one opened, so wait until its
+// result had time to come back: this long, and two round trips on top.
 const DOOR_REOPEN_MS = 700;
 let lastDoorOpen = { serial: 0, t: 0 };
 const DOOR_LEAD_MS = 80;       // SmoothDoors: how long before walking into the opening door
-function tryAutoOpenDoor(x, y) {
+function tryAutoOpenDoor(x, y, dir) {
   if (!settings.autoOpenDoors) return;
+  // The server opens the door in front of where IT has us, so the step up to the
+  // door and the turn toward it must have been sent first.
+  if (pred && (pred.steps.length || pred.dir !== dir)) return;
   const serial = tileDoor(x, y);
   if (serial == null) return;
   const now = performance.now();
-  if (serial === lastDoorOpen.serial && now - lastDoorOpen.t < DOOR_REOPEN_MS) return;
+  if (serial === lastDoorOpen.serial && now - lastDoorOpen.t < DOOR_REOPEN_MS + (scene.net?.pingUs || 0) / 500) return;
   lastDoorOpen = { serial, t: now };
   sendInput("opendoor");
 }
@@ -374,7 +379,7 @@ function canWalk(x, y, dir) {
   // flanking cardinal that merely denied corner-cutting is a different tile and
   // is intentionally left alone).
   if (!passed) {
-    tryAutoOpenDoor(destX, destY);
+    tryAutoOpenDoor(destX, destY, dir);
     // SmoothDoors: once the request has had a moment to arrive, walk on through
     // rather than wait to see the door open. The server still has the last word.
     if (settings.smoothDoors && settings.autoOpenDoors && tileDoor(destX, destY) === lastDoorOpen.serial
@@ -402,10 +407,14 @@ function enqueueSteps(now) {
     // you were already walking into) and drop any BUFFERED step. ClassicUO-faithful:
     // queued steps complete, no new one starts.
     pred.intentDir = null;
-    if (pred.steps.length > 1) pred.steps.length = 1;
+    if (pred.steps.length > 1) pred.steps = pred.steps.filter((s, i) => i === 0 || s.driven);
     return;
   }
-  const req = moveIntent.dir, run = moveIntent.run;
+  // ClassicUO refuses to walk while paralyzed; the server would refuse each step.
+  if (scene.player?.para) return;
+  // Far ahead of a stalled server: wait rather than walk on into nothing.
+  if (pred.walkId - pred.walkSeen >= UNSEEN_MAX) return;
+  const req = moveIntent.dir, run = moveIntent.run && mayRun();
   pred.intentDir = req;
   // Walk gate (ClassicUO PlayerMobile.Walk: LastStepRequestTime > now → return) +
   // queue cap. Exactly one step per walkTime — no look-ahead pre-queue (that queued
@@ -419,7 +428,7 @@ function enqueueSteps(now) {
   const pushMove = (d, nx, ny) => {
     const sz = tileSZ(nx, ny);
     pred.steps.push({ x: nx, y: ny, z: sz !== null ? sz : tail.z, dir: d, run, turn: false });
-    walkTime = stepDelay(run, mounted());
+    walkTime = stepDelay(run, fastTravel());
     trace(`ENQ move dir=${d} q=${pred.steps.length}`);
   };
   if (tail.dir === req) {
@@ -428,7 +437,7 @@ function enqueueSteps(now) {
     // spin the CanWalk check every frame.
     if (!res) {
       const doorAhead = settings.smoothDoors && tileDoor(tail.x + DIR_DELTA[req][0], tail.y + DIR_DELTA[req][1]) != null;
-      pred.lastStepReq = now + (doorAhead ? DOOR_LEAD_MS : stepDelay(run, mounted()));
+      pred.lastStepReq = now + (doorAhead ? DOOR_LEAD_MS : stepDelay(run, fastTravel()));
       return;
     }
     if (res.dir !== req) pushTurn(res.dir); else pushMove(res.dir, res.x, res.y);
@@ -542,17 +551,26 @@ function footstep(st, now, x, y, run, mounted, body, hidden, dead, flying) {
 
 function processSteps(now, dt) {
   if (!pred) return;
+  pred.ex = (pred.ex || 0) * 0.8; pred.ey = (pred.ey || 0) * 0.8;
   let guard = 0;
   while (pred.steps.length && guard++ < MAX_STEPS + 2) {
     const s = pred.steps[0];
-    if (!pred.t0) pred.t0 = now;
+    if (!pred.t0) {
+      pred.t0 = now;
+      // Setting off before the render has caught up with a correction: carry the gap
+      // into the step and close it on the way, rather than jumping it.
+      pred.ex = pred.rx - pred.x; pred.ey = pred.ry - pred.y;
+    }
     // The single pacer: a move interpolates over its UO cadence; a turn HOLDS for
     // TURN_DELAY (facing change, no position move) — this is the turn-then-move
     // timing. (Enqueue no longer paces; it just keeps the buffer full.)
-    const dur = s.turn ? TURN_DELAY : stepDelay(s.run, mounted());
+    // Steps the server walks us through arrive with the scene, so they can bunch up:
+    // hurry when more than one is waiting behind this one.
+    const dur = s.turn ? TURN_DELAY
+      : stepDelay(s.run, fastTravel()) / (s.driven && pred.steps.length > 2 ? 2 : 1);
     const prog = Math.min(1, (now - pred.t0) / dur);
     if (s.turn) {
-      pred.dir = s.dir; pred.rx = pred.x; pred.ry = pred.y; pred.rz = pred.z; pred.moving = true;
+      pred.dir = s.dir; pred.rx = pred.x + pred.ex; pred.ry = pred.y + pred.ey; pred.rz = pred.z; pred.moving = true;
     } else {
       // INVARIANT: a step's Z target is resolved EXACTLY ONCE — the frame it
       // reaches the FRONT of the queue — and is immutable for the rest of its
@@ -591,8 +609,8 @@ function processSteps(now, dt) {
         if (z !== null) s.z = z;
         s.zFixed = true;
       }
-      pred.rx = pred.x + (s.x - pred.x) * prog;
-      pred.ry = pred.y + (s.y - pred.y) * prog;
+      pred.rx = pred.x + (s.x - pred.x) * prog + pred.ex;
+      pred.ry = pred.y + (s.y - pred.y) * prog + pred.ey;
       // Z eases from the SOURCE tile's Z (`pred.z`, still the pre-step tile until
       // this step commits) to the step's target `s.z`, but FASTER than x/y — it
       // fully resolves within the first `ZEASE_FRAC` of the step (ClassicUO's
@@ -621,7 +639,13 @@ function processSteps(now, dt) {
       // paced it at the UO cadence) is sent to the server as ONE walk — so the
       // server does exactly the steps we did. A tap commits one step → one walk →
       // one server tile (no overshoot); release stops committing → server stops.
-      sendInput(`walk:${s.dir}:${s.run ? 1 : 0}`);
+      // The number lets the scene say which of our steps it includes (reconcileWalk).
+      if (!s.driven) {
+        const id = ++pred.walkId;
+        pred.trail.push({ id, x: pred.x, y: pred.y, dir: pred.dir });
+        sendInput(`walk:${s.dir}:${s.run ? 1 : 0}:${id}`);
+        lastWalkSentAt = now;
+      }
       // A turn in place covers no ground, so it makes no sound.
       if (!s.turn) {
         const me = anim.get("self");
@@ -631,7 +655,6 @@ function processSteps(now, dt) {
                    !!pl.hidden, !!pl.dead, !!pl.fly);
         }
       }
-      lastWalkSentAt = now;
       trace(`CMT ${s.turn ? "turn" : "move"} dir=${s.dir} -> walk`);
       pred.steps.shift();
       pred.t0 += dur;
@@ -738,7 +761,7 @@ function renderFrame(dt) {
     // Same rule for ourselves — but not while a boat is carrying us, since that
     // is the deck moving, not our legs, and a pose should survive the ride.
     if (me.animMoving && me.act) me.act = null;
-    me.stepDur = stepDelay(!!(moveIntent && moveIntent.run), mounted());
+    me.stepDur = stepDelay(!!(moveIntent && moveIntent.run) && mayRun(), fastTravel());
     // Leg cadence tied to GROUND COVERED (cyclesPerTile): walking unchanged
     // (80ms/frame); running takes bigger strides so the legs don't whirl. Phase
     // is a 0..1 cycle fraction.

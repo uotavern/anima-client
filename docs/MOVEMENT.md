@@ -63,17 +63,18 @@ ServUO
 > the render *backward* when `prog < 0.5`, which read as a correction the real client
 > never shows — reverted).
 >
-> **Reconcile hold-off (kills the "뒤로갔다 앞으로" yank).** The soft at-rest
-> reconcile (`!moveIntent && queue empty && serverStable && off>0 → pred.x = p.x`) is
-> meant for genuine divergence (shove, short teleport, drift). But right after you
-> stop, the *last* walk's confirm can lag one poll, so the server momentarily looks
-> "settled" one tile back; the reconcile then snaps the base backward, and when the
-> confirm lands it snaps forward again — a visible backward-then-forward slide on
-> ~¼–½ of stops. Fix: only soft-reconcile once `performance.now() - lastWalkSentAt >
-> RECONCILE_HOLDOFF` (500 ms), past the confirm window. Prediction is 1:1 with the
-> server (verified: browser commits == server MOVED, denies==0), so inside the window
-> we just trust it. Measured: with the hold-off the post-stop backward slide is 0.000
-> tiles across all directions; without it the test reproduces a 0.9-tile yank.
+> **Numbered walks (works on a slow link).** Each `walk:<dir>:<run>:<id>` carries the
+> page's own number. The scene answers with `player.walk`: where the steps already sent
+> to the server lead (`Session::predicted_pose`, the walker's tail) and the last number
+> that includes. The page keeps where it expected to be after each walk (`pred.trail`)
+> and compares like with like (`reconcileWalk`); a difference shifts the prediction and
+> everything still on its way. It never compares with the confirmed `x`/`y`, which trail
+> a mounted run by three tiles at a 300 ms round trip. The older rules (a 4.5-tile snap
+> from the confirmed tile, a 500 ms hold-off after stopping) were tuned on a shard on
+> the same machine and yanked the player back on anything slower. On the server side a
+> step is likewise judged by `can_walk` from the predicted pose, carries its own height,
+> and waits in a short queue while five are unanswered. A deny for a step already given
+> up is ignored (`Walker::on_deny`). `scripts/lagproxy.py` puts such a link in between.
 >
 > **Gate anchoring (fixes a mid-walk micro-stutter).** `processSteps` commits on a
 > *rigid* grid (`t0 += dur`), but a naïve gate `lastStepReq = now + walkTime` is set
@@ -184,9 +185,8 @@ sprite from the previous tile over the step duration:
 - Other mobiles: if not flagged mounted but a step arrives in ≤ mount delay, treat as mounted (auto-detect speed from timing).
 
 ### Our browser port (web/main.js)
-- We don't have the server's per-step timestamps (only ~150ms polls), so we **predict** the player locally (instant turn + step, `LEAD_CAP` ahead of server, reconcile/snap on `SNAP_DIST`) and **glide** every entity toward its target tile at constant velocity timed to the step cadence. Player cadence = `TimeToCompleteMovement(run, mounted)`; other mobiles = measured cadence.
-- **Look-ahead buffer (= ClassicUO `Steps` queue / `MAX_STEP_COUNT`).** While a key is held, prediction keeps stepping ahead of the *known* (polled) server position so the avatar never pauses at a tile boundary waiting for the next poll. The known server pos lags by ~poll+confirm (~1.75 tiles at run), so `LEAD_CAP` must exceed that (**2.5**) or prediction stalls every step (the "멈칫" between inputs). The cap also bounds rubber-band if a step is later denied.
-- **Deny→snap (= ClassicUO `DenyWalk`→`Reset`).** A bigger buffer means a rejected step would otherwise leave us predicting too far ahead. The browser can't see `DenyWalk` packets, so the scene exposes a `denies` counter; when it increments, prediction snaps straight to the server position (instead of waiting for `SNAP_DIST`).
+- We don't have the server's per-step timestamps (only ~150ms polls), so we **predict** the player locally (instant turn + step, corrected by `reconcileWalk`, see "Numbered walks" above) and **glide** every entity toward its target tile at constant velocity timed to the step cadence. Player cadence = `TimeToCompleteMovement(run, fastTravel())`; other mobiles = measured cadence. When the server walks us (click-to-walk, follow) its steps go through the same queue and are drawn as walking.
+- Prediction stops `UNSEEN_MAX` walks ahead of the last one a scene included, while paralyzed, and never runs when the shard or spent stamina forbids it.
 - Walk-animation frame: group Walk(0) while moving / Stand(4) idle, frame = `floor(now/CHARACTER_ANIMATION_DELAY) % framecount` (see §6). Use mounted ride groups when mounted (§6 TODO).
 - This is the pragmatic equivalent of ProcessSteps for a polled web client.
 

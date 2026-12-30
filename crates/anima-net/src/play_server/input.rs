@@ -5,8 +5,13 @@ use super::*;
 pub(super) struct SessionInput {
     session_id: String,
     action: Option<Action>,
+    walk_id: u32,
 }
 impl SessionInput {
+    /// The page's own number for a `walk`; 0 for anything else.
+    pub(super) fn walk_id(&self) -> u32 {
+        self.walk_id
+    }
     pub(super) fn for_session(self, id: &str) -> Option<Option<Action>> {
         (self.session_id == id).then_some(self.action)
     }
@@ -35,10 +40,19 @@ impl InputSender {
             id: id.to_owned(),
         }
     }
+    #[cfg(test)]
     pub(super) fn send(
         &self,
         id: Option<&str>,
         action: Option<Action>,
+    ) -> Result<(), &'static str> {
+        self.send_walk(id, action, 0)
+    }
+    pub(super) fn send_walk(
+        &self,
+        id: Option<&str>,
+        action: Option<Action>,
+        walk_id: u32,
     ) -> Result<(), &'static str> {
         let active = self.active.lock().unwrap();
         let id = id
@@ -51,6 +65,7 @@ impl InputSender {
             .send(SessionInput {
                 session_id: id.to_owned(),
                 action,
+                walk_id,
             })
             .map_err(|_| "The game session is unavailable.")
     }

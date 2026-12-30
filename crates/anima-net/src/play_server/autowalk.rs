@@ -6,21 +6,6 @@
 
 use super::*;
 
-/// (dx, dy) tile delta → UO direction (0=N..7=NW). Inverse of `dir_delta`.
-pub(super) fn delta_dir(dx: i64, dy: i64) -> u8 {
-    match (dx.signum(), dy.signum()) {
-        (0, -1) => 0,
-        (1, -1) => 1,
-        (1, 0) => 2,
-        (1, 1) => 3,
-        (0, 1) => 4,
-        (-1, 1) => 5,
-        (-1, 0) => 6,
-        (-1, -1) => 7,
-        _ => 0,
-    }
-}
-
 /// Auto-walk (click-to-walk) tuning.
 /// Slowest step cadence (ms) — ClassicUO's unmounted walk. The cadence actually
 /// used per step comes from `anima_core::net::walk_pacing`, which picks the

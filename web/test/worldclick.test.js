@@ -207,7 +207,7 @@ test("follow only re-paths while the distance is over 3 — UO's Chebyshev dista
   deepEq(ctx.sent, ["walkto:9,5"], "four tiles out, walk to them");
 });
 
-test("a route is issued once per walk cadence, and refreshed if the goal has not moved", () => {
+test("a route is issued once per walk cadence, and refreshed if the goal has not moved", async () => {
   // A new walkto resets the server's denied-tile blacklist, so re-issuing faster
   // than it can step is wasteful; but a route the server quietly abandoned would
   // strand us, hence the 2s refresh.
@@ -219,16 +219,19 @@ test("a route is issued once per walk cadence, and refreshed if the goal has not
   deepEq(ctx.sent, ["walkto:12,5"], "throttled inside 400ms");
   followFrame(ctx, 1500, 12, 5);
   deepEq(ctx.sent, ["walkto:12,5"], "same tile, and not yet 2s — still nothing");
+  await ctx.flush();                     // the first request has been answered
   followFrame(ctx, 3100, 12, 5);
   deepEq(ctx.sent, ["walkto:12,5", "walkto:12,5"], "2s on, the same goal is re-issued");
+  await ctx.flush();
   followFrame(ctx, 3600, 13, 5);
   deepEq(ctx.sent, ["walkto:12,5", "walkto:12,5", "walkto:13,5"], "a moved goal re-paths on the next cadence");
 });
 
-test("the followed mobile leaving view stops the follow and cancels our live route", () => {
+test("the followed mobile leaving view stops the follow and cancels our live route", async () => {
   const ctx = world(uiCtx());
   ctx.run("followTarget = 0x101; followSentAt = 0; followSentTile = null;");
   followFrame(ctx, 1000, 12, 5);
+  await ctx.flush();
   ctx.run("scene.mobiles = [];");
   followFrame(ctx, 2000);
   eq(ctx.run("followTarget"), 0, "follow ended");

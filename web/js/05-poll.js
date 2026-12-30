@@ -100,6 +100,7 @@ async function poll(force = false) {
     sceneSessionId = scene.sessionId || null;
     hideLogin();
     if (!seqPrimed) { primeSeqRings(scene); seqPrimed = true; }
+    showServerSilence(scene);
     ingestBoatMoves(scene);
     // Before updateAnimStates, deliberately: the server deletes a mobile in the
     // same breath as the death cue, so by this poll it is already out of
@@ -358,6 +359,74 @@ function setStaticClickable(sp, st, beyondView) {
   sp.cursor = click ? "pointer" : "default";
 }
 
+// Bring the prediction in line with the server. `p.walk` is where the steps the
+// server has been sent will leave us, and the number of the last walk that includes;
+// we compare it with where we expected to be after that same walk. Comparing with
+// `p.x`/`p.y` instead would mix in the round trip: on a slow link the confirmed tile
+// trails a running player by several tiles, and correcting to it yanked them back.
+function reconcileWalk(s, p) {
+  const w = p.walk || { x: p.x, y: p.y, z: p.z, dir: p.dir, id: pred ? pred.walkId : 0 };
+  const wz = w.z ?? (pred ? pred.z : 0), wdir = w.dir ?? (pred ? pred.dir : 4);
+  const denies = s.stats?.denies ?? 0;
+  const denied = denies > lastDenies;
+  lastDenies = denies;
+  if (!pred) {
+    pred = {
+      x: w.x, y: w.y, z: wz, dir: wdir, steps: [], t0: 0, moving: false,
+      rx: w.x, ry: w.y, rz: wz, walkId: w.id, walkSeen: w.id,
+      trail: [{ id: w.id, x: w.x, y: w.y, dir: wdir, seen: true }],
+    };
+    return;
+  }
+  const resting = !moveIntent && pred.steps.length === 0;
+  // Another page is walking us, or our last walks never arrived: start from here.
+  if (w.id > pred.walkId || (resting && performance.now() - lastWalkSentAt > WALK_LOST_MS)) pred.walkId = w.id;
+  pred.walkSeen = w.id;
+  while (pred.trail.length && pred.trail[0].id < w.id) pred.trail.shift();
+  const unseen = pred.walkId > w.id;
+  // No record of that walk, or later ones we just gave up on: compare where we stand.
+  if (pred.trail[0]?.id !== w.id || (!unseen && pred.trail.length > 1)) {
+    pred.trail = [{ id: w.id, x: pred.x, y: pred.y, dir: pred.dir }];
+  }
+  const ref = pred.trail[0];
+  const dx = w.x - ref.x, dy = w.y - ref.y, far = cheby(dx, dy) > SNAP_DIST;
+  if ((dx || dy) && ref.seen && !far && !denied && !unseen && !moveIntent) {
+    // We were where we thought, and then moved without asking: the server is walking
+    // us (click-to-walk, follow). Walk it, one tile at a time.
+    let x = ref.x, y = ref.y;
+    while (x !== w.x || y !== w.y) {
+      const sx = Math.sign(w.x - x), sy = Math.sign(w.y - y);
+      x += sx; y += sy;
+      const dir = DIR_DELTA.findIndex(([ax, ay]) => ax === sx && ay === sy);
+      pred.steps.push({ x, y, z: x === w.x && y === w.y ? wz : tileSZ(x, y) ?? wz, dir, run: mayRun(), turn: false, driven: true });
+    }
+  } else if (dx || dy) {
+    // The steps still on their way start from the corrected tile too.
+    for (const t of pred.trail) { t.x += dx; t.y += dy; }
+    const end = pred.trail[pred.trail.length - 1];
+    pred.steps.length = 0; pred.t0 = 0;
+    pred.x = end.x; pred.y = end.y;
+    pred.z = unseen ? tileSZ(end.x, end.y) ?? wz : wz;
+    if (!unseen) pred.dir = wdir;
+    // Otherwise the render eases there (processSteps), so a one-tile correction glides.
+    if (far) { pred.rx = pred.x; pred.ry = pred.y; pred.rz = pred.z; }
+  } else if (resting && !unseen) {
+    pred.dir = wdir;
+    pred.z = wz; // a height the server changed under us, on the tile we both agree on
+  }
+  ref.x = w.x; ref.y = w.y; ref.dir = wdir; ref.seen = true;
+}
+// The server can stop answering without closing the connection. Say so, instead of
+// leaving a world that looks alive and ignores every click.
+const SERVER_SILENT_MS = 5000;
+function showServerSilence(s) {
+  const el = document.getElementById("server-silent");
+  if (!el) return;
+  const ms = s.net?.silentMs ?? 0;
+  el.hidden = ms < SERVER_SILENT_MS;
+  if (!el.hidden) el.textContent = `The game server has not answered for ${Math.floor(ms / 1000)} s. Waiting…`;
+}
+
 function updateAnimStates(s) {
   const now = performance.now();
   const seen = new Set();
@@ -397,62 +466,13 @@ function updateAnimStates(s) {
   // we just seed/reconcile prediction against the authoritative server position.
   const p = s.player;
   if (p) {
-    if (!pred) {
-      pred = {
-        x: p.x, y: p.y, z: p.z ?? 0, dir: p.dir ?? 4,
-        steps: [], t0: 0, lastEnq: 0, enqGate: 0, moving: false,
-        rx: p.x, ry: p.y, rz: p.z ?? 0,
-        sx: p.x, sy: p.y, sz: p.z ?? 0, psx: p.x, psy: p.y,
-      };
-    }
-    // Has the authoritative position settled (unchanged since the previous poll)?
-    const serverStable = pred.psx === p.x && pred.psy === p.y;
-    pred.psx = p.x; pred.psy = p.y;
-    pred.sx = p.x; pred.sy = p.y; pred.sz = p.z ?? pred.sz; // server pos (lags ~poll)
-    const denies = s.stats?.denies ?? 0;
-    const denied = denies > lastDenies;
-    lastDenies = denies;
-    const off = cheby(pred.x - p.x, pred.y - p.y); // base vs authoritative
-    if (off > SNAP_DIST) {
-      // Real desync/teleport (gate, recall, big shove): jump everything instantly.
-      pred.steps.length = 0; pred.t0 = 0;
-      pred.x = p.x; pred.y = p.y; pred.z = p.z ?? pred.z; pred.dir = p.dir ?? pred.dir;
-      pred.rx = p.x; pred.ry = p.y; pred.rz = p.z ?? pred.rz;
-    } else if (denied) {
-      // ClassicUO DenyWalk→Reset: drop the queue, set base to the server position;
-      // the render *eases* there (processSteps), so a 1-tile correction glides in.
-      pred.steps.length = 0; pred.t0 = 0;
-      pred.x = p.x; pred.y = p.y; pred.z = p.z ?? pred.z; pred.dir = p.dir ?? pred.dir;
-    } else if (!moveIntent && pred.steps.length === 0 && serverStable && off > 0
-               && performance.now() - lastWalkSentAt > RECONCILE_HOLDOFF) {
-      // Idle, queue drained, and the server has been settled at a DIFFERENT tile for
-      // long enough that it isn't just the last walk's confirm still in flight — a
-      // genuine divergence (shove, short teleport, drift). Converge the base. The
-      // holdoff is what kills the "뒤로갔다 앞으로" yank: right after you stop, the
-      // server momentarily looks settled one tile back (its confirm lagging a poll),
-      // and snapping to it then re-snapping forward is exactly the artifact CUO never
-      // shows. Prediction is 1:1 with the server, so inside the window we just trust it.
-      pred.x = p.x; pred.y = p.y; pred.z = p.z ?? pred.z; pred.dir = p.dir ?? pred.dir;
-    } else if (!moveIntent && pred.steps.length === 0 && serverStable && off === 0) {
-      // Keep Z authoritative at rest (server-forced Z changes on the tile we're
-      // already standing on). `off === 0` is load-bearing: Z belongs to a TILE,
-      // so adopting the server's Z while it still reports a DIFFERENT tile
-      // paints a foreign tile's height onto ours. That is the height bob on
-      // slopes — stop walking, the server is momentarily one tile behind (its
-      // confirm lagging a poll, inside RECONCILE_HOLDOFF so the x/y branch above
-      // correctly declines to converge), and this branch used to take its Z
-      // anyway: the avatar dropped/rose to the old tile's height and then
-      // snapped back when the server caught up. Measured live near (1484,1603):
-      // 9 foreign-Z adoptions per ~40s of walking, 0 after this guard. When the
-      // server genuinely IS on another tile, the branch above converges x, y and
-      // Z together once the holdoff proves it's a real divergence.
-      pred.z = p.z ?? pred.z;
-    }
+    reconcileWalk(s, p);
     const boatPos = boatVisual(p.serial, { x: p.x, y: p.y, z: p.z ?? 0 }, now);
     if (boatPos.active) {
       pred.steps.length = 0; pred.t0 = 0;
       pred.x = p.x; pred.y = p.y; pred.z = p.z ?? pred.z; pred.dir = p.dir ?? pred.dir;
       pred.rx = boatPos.x; pred.ry = boatPos.y; pred.rz = boatPos.z; pred.moving = true;
+      pred.trail = [{ id: pred.walkSeen, x: p.x, y: p.y, dir: pred.dir, seen: true }];
     }
     if (!anim.has("self")) anim.set("self", { rx: pred.rx, ry: pred.ry, rz: pred.rz, stepDur: 400, fallback: 0xffffff });
     seen.add("self");
