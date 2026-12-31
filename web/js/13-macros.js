@@ -1362,15 +1362,21 @@ function sendInput(cmd) {
   rememberUse(cmd);
   if (typeof sceneTransportAvailable !== "undefined" && !sceneTransportAvailable) return;
   const sessionId = scene?.sessionId || "";
-  if (!/^(pickup|drop|equip):/.test(cmd)) { postInput(cmd, sessionId); return; }
   // Separate requests may arrive in either order. A drop or equip that overtakes
   // its own pickup is ignored, and the server then leaves the item in our hand
-  // with nothing on screen, so each of these waits for the one before it.
-  if (itemMovesPending++) itemMoves = itemMoves.then(() => postInput(cmd, sessionId));
-  else itemMoves = postInput(cmd, sessionId);
-  itemMoves.then(() => { itemMovesPending--; });
+  // with nothing on screen; a step that overtakes the turn before it, or the door
+  // it walks through, goes somewhere else. Each waits for the one before it in its
+  // own lane, and everything else goes straight out.
+  if (/^(pickup|drop|equip):/.test(cmd)) postInOrder(itemMoves, cmd, sessionId);
+  else if (/^(walk|walkto|boat|boatstop|opendoor)(:|$)/.test(cmd)) postInOrder(walkSteps, cmd, sessionId);
+  else postInput(cmd, sessionId);
 }
-let itemMoves = null, itemMovesPending = 0;
+const itemMoves = { last: null, pending: 0 }, walkSteps = { last: null, pending: 0 };
+function postInOrder(lane, cmd, sessionId) {
+  if (lane.pending++) lane.last = lane.last.then(() => postInput(cmd, sessionId));
+  else lane.last = postInput(cmd, sessionId);
+  lane.last.then(() => { lane.pending--; });
+}
 const ITEM_MOVE_WAIT_MS = 3000;   // a lost request must not block every later move
 function postInput(cmd, sessionId) {
   const sent = fetch("/input", { method: "POST", headers: { "X-Anima-Session": sessionId }, body: cmd }).then(response => {

@@ -385,7 +385,7 @@ pub(super) fn handle_request(ctx: Ctx) {
             .iter()
             .find(|h| h.field.equiv("X-Anima-Session"))
             .map(|h| h.value.as_str());
-        let response = match tx.send(id, action) {
+        let response = match tx.send_walk(id, action, walk_id(&body)) {
             Ok(()) => Response::from_string("ok"),
             Err(message) => Response::from_string(message).with_status_code(409),
         };

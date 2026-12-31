@@ -232,10 +232,11 @@ let pred = null;
 // pred = { x,y,z,dir,           committed base tile
 //          steps:[{x,y,z,dir,run,turn}],  queue (≤ MAX_STEPS)
 //          t0,                  ms the front step started interpolating (carries over)
-//          lastEnq, enqGate,    enqueue cadence gate (Walker.LastStepRequestTime)
+//          lastStepReq,         enqueue cadence gate (Walker.LastStepRequestTime)
 //          moving,              for the walk/run animation
 //          rx,ry,rz,            interpolated render position
-//          sx,sy,sz, psx,psy }  last server pos / previous-poll server pos
+//          walkId, walkSeen,    number of the last walk sent / last one a scene included
+//          trail:[{id,x,y,dir}] }  where each walk since then was meant to leave us
 const DIR_DELTA = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
 const TURN_DELAY = 100;       // ClassicUO Constants.TURN_DELAY
 const MAX_STEPS = 5;          // ClassicUO Constants.MAX_STEP_COUNT
@@ -246,20 +247,24 @@ const stepDelay = (run, mounted) => (mounted ? (run ? 100 : 200) : (run ? 200 : 
 // fully resolves BEFORE the tile boundary (ClassicUO does it in the first ~4 of a
 // step's frames), leaving no residual to carry/bounce on a staircase.
 const ZEASE_FRAC = 0.6;
-// Don't enqueue a step whose tile would sit more than this far ahead of the last
-// known server position — bounds how far the queue can lead (and thus the worst-
-// case correction) without stalling at tile boundaries between polls.
-const LEAD_CAP = 3.5;         // headroom over the ~2-tile steady lead so poll/cadence
-                             // jitter never trips the enqueue stall (→ no micro-pause)
-const SNAP_DIST = 4.5;        // hard resync only on a real desync/teleport (denies snap
-                             // immediately via the denied flag, regardless of distance)
-let lastDenies = 0;           // server DenyWalk count → clear queue + snap (ClassicUO DenyWalk→Reset)
-let lastWalkSentAt = 0;       // perf-time of the last walk we sent. The server's confirm of
-                             // it can lag one poll, briefly making the *previous* tile look
-                             // "settled" — soft reconcile must ignore that window or it yanks
-                             // the base back a tile then forward again ("뒤로갔다 앞으로").
-const RECONCILE_HOLDOFF = 500; // ms after a walk before a small at-rest offset is trusted
+const SNAP_DIST = 4.5;        // a correction longer than this is a teleport: jump, don't glide
+const UNSEEN_MAX = 10;        // walks the scene may lag behind before we stop predicting more
+const WALK_LOST_MS = 3500;    // at rest, a walk still unseen after this never arrived
+let lastDenies = 0;           // server DenyWalk count, to tell a refusal from being walked
+let lastWalkSentAt = 0;       // perf-time of the last walk we sent
 const mounted = () => !!(scene && scene.player && scene.player.mounted);
+// ClassicUO `PlayerMobile.Walk`, and the same rules as `walk_pacing` in the core: a
+// flying gargoyle and two of the 0xBF/0x26 speed modes move at the mounted rate, and
+// the other two, or spent stamina, forbid running.
+function fastTravel() {
+  const p = scene && scene.player;
+  return !!p && (!!p.mounted || !!p.fly || p.speedMode === 1 || p.speedMode === 3);
+}
+function mayRun() {
+  const p = scene && scene.player;
+  if (!p) return true;
+  return !(p.speedMode >= 2) && !(p.stamMax > 0 && p.stam <= 1 && !p.dead);
+}
 const cheby = (a, b) => Math.max(Math.abs(a), Math.abs(b));
 
 // ---- sitting (chairs/benches/stools/thrones) ----

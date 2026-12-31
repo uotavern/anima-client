@@ -45,8 +45,8 @@ pub fn step_delay_ms(run: bool, mounted: bool) -> u64 {
 ///
 /// * running is refused when `SpeedMode >= CantRun` (0xBF/0x26) or when
 ///   stamina is spent (`Stamina <= 1` while alive — a ghost always runs);
-/// * the *mounted* speed tier also applies to the `FastUnmount` speed modes,
-///   not only to an actual mount.
+/// * the *mounted* speed tier also applies to the `FastUnmount` speed modes and
+///   to a flying gargoyle, not only to an actual mount.
 ///
 /// `want_run` is the caller's preference; this can only ever downgrade it.
 pub fn walk_pacing(world: &World, want_run: bool) -> (bool, u64) {
@@ -57,7 +57,8 @@ pub fn walk_pacing(world: &World, want_run: bool) -> (bool, u64) {
     let stamina_spent = world.player_mobile().is_some_and(|m| m.stam <= 1 && !dead);
     // CharacterSpeedType: 0 Normal, 1 FastUnmount, 2 CantRun, 3 FastUnmountAndCantRun.
     let run = want_run && speed_mode < 2 && !stamina_spent;
-    let fast = world.player_mounted() || speed_mode == 1 || speed_mode == 3;
+    let flying = world.player_mobile().is_some_and(|m| m.flying);
+    let fast = world.player_mounted() || flying || speed_mode == 1 || speed_mode == 3;
     (run, step_delay_ms(run, fast))
 }
 
@@ -99,6 +100,13 @@ struct StepInfo {
     z: i8,
     /// True for a pure facing change (no tile move).
     turn: bool,
+}
+
+/// A refusal that applied to us (see [`Walker::on_deny`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Denied {
+    /// The tile we were refused, or `None` for a turn or an unknown step.
+    pub tile: Option<(u16, u16)>,
 }
 
 /// Client-side walk sequencer + position predictor (ClassicUO `WalkerManager`).
@@ -173,6 +181,20 @@ impl Walker {
     /// following one moves. Returns the bytes to send, or `None` if blocked
     /// (failed/full/no player).
     pub fn step(&mut self, world: &mut World, dir: u8, run: bool) -> Option<Vec<u8>> {
+        self.step_at(world, dir, run, None)
+    }
+
+    /// [`step`](Self::step) for a driver that has the map and so knows the height
+    /// it will stand at (`z`, ignored for a turn). ClassicUO stores each step's Z
+    /// when it is queued; the next one is planned from there, and the confirm —
+    /// which carries no Z — commits it.
+    pub fn step_at(
+        &mut self,
+        world: &mut World,
+        dir: u8,
+        run: bool,
+        z: Option<i8>,
+    ) -> Option<Vec<u8>> {
         if !self.can_step() {
             return None;
         }
@@ -202,7 +224,7 @@ impl Walker {
             direction: dir,
             x: nx,
             y: ny,
-            z: bz,
+            z: if is_turn { bz } else { z.unwrap_or(bz) },
             turn: is_turn,
         };
         self.steps_count += 1;
@@ -251,8 +273,7 @@ impl Walker {
             if !s.turn {
                 p.pos.x = s.x;
                 p.pos.y = s.y;
-                // Z is resolved authoritatively by the driver (CalculateNewZ) after
-                // the move; keep the predicted Z as a baseline.
+                // The confirm carries no Z; this is the one the step was planned with.
                 p.pos.z = s.z;
             }
         }
@@ -276,7 +297,27 @@ impl Walker {
 
     /// Handle 0x21 DenyWalk: clear the queue, reset the sequencer, and teleport to
     /// the server-authoritative position (ClassicUO `DenyWalk` → `ClearSteps` + `Reset`).
-    pub fn on_deny(&mut self, world: &mut World, _seq: u8, x: u16, y: u16, z: i8, dir: u8) {
+    ///
+    /// One refused step makes the server refuse everything sent behind it, so on a
+    /// slow link the first deny is followed by one more per step in flight. By then
+    /// we may have started over from sequence 0, and resetting again would forget
+    /// those steps: the server takes them, we ignore the confirms, and we stand a
+    /// tile away from where it thinks we are. A deny for a step we no longer have
+    /// is therefore dropped while others are pending. Returns `None` for those.
+    pub fn on_deny(
+        &mut self,
+        world: &mut World,
+        seq: u8,
+        x: u16,
+        y: u16,
+        z: i8,
+        dir: u8,
+    ) -> Option<Denied> {
+        let pending = &self.steps[..self.steps_count];
+        let step = pending.iter().find(|s| s.sequence == seq).copied();
+        if step.is_none() && !pending.is_empty() {
+            return None;
+        }
         self.reset();
         if let Some(p) = world.player_mobile_mut() {
             p.pos.x = x;
@@ -284,6 +325,9 @@ impl Walker {
             p.pos.z = z;
             p.direction = dir & 0x07;
         }
+        Some(Denied {
+            tile: step.filter(|s| !s.turn).map(|s| (s.x, s.y)),
+        })
     }
 
     /// ClassicUO `WalkerManager.Reset`. Also call this after a server-initiated
@@ -524,6 +568,48 @@ mod tests {
         assert_eq!(walker.outstanding(), 0);
         walker.step(&mut w, 4, false);
         assert_eq!(walker.outstanding(), 1);
+    }
+
+    #[test]
+    fn denies_for_steps_already_given_up_do_not_drop_the_new_ones() {
+        // Three steps in flight; the server refuses the first and, because its
+        // sequence is reset, the two behind it.
+        let mut w = world_at(100, 100, 2);
+        let mut walker = Walker::new();
+        for _ in 0..3 {
+            walker.step(&mut w, 2, false);
+        }
+        let denied = walker.on_deny(&mut w, 0, 100, 100, 0, 2);
+        assert_eq!(
+            denied,
+            Some(Denied {
+                tile: Some((101, 100))
+            })
+        );
+        // A fresh step goes out before the other two refusals arrive.
+        walker.step(&mut w, 2, false);
+        assert_eq!(walker.on_deny(&mut w, 1, 100, 100, 0, 2), None);
+        assert_eq!(walker.on_deny(&mut w, 2, 100, 100, 0, 2), None);
+        walker.on_confirm(&mut w, 0);
+        assert_eq!(w.player_mobile().unwrap().pos.x, 101);
+        assert!(!walker.walking_failed());
+    }
+
+    #[test]
+    fn a_step_keeps_the_height_it_was_planned_with() {
+        let mut w = world_at(100, 100, 2);
+        let mut walker = Walker::new();
+        walker.step_at(&mut w, 2, false, Some(5));
+        walker.step_at(&mut w, 2, false, Some(10));
+        assert_eq!(walker.tail(&w), (102, 100, 10, 2));
+        // Both confirms can land in one read; neither height is lost.
+        walker.on_confirm(&mut w, 0);
+        assert_eq!(w.player_mobile().unwrap().pos.z, 5);
+        walker.on_confirm(&mut w, 1);
+        assert_eq!(w.player_mobile().unwrap().pos.z, 10);
+        // A turn stays at the height it is made at.
+        walker.step_at(&mut w, 4, false, Some(99));
+        assert_eq!(walker.tail(&w), (102, 100, 10, 4));
     }
 
     #[test]

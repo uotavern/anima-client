@@ -854,3 +854,36 @@ and handed in; a player vendor hired, stocked, priced and dressed; the bank. Cha
 
 Not checked: buying from a player vendor as another player, a cheque or gold in the
 bank (the character had none there), guild wars and recruiting, and the installed apps.
+
+## A slow link, and two characters (2026-12-31)
+
+Everything before this was tested against a shard on the same machine, which answers in
+under a millisecond. `scripts/lagproxy.py` now puts a round trip, jitter or a dead link
+in between. Played on a disposable local shard at 290 and 460 ms. Changed:
+
+- Running threw the player back. On one mounted route at 460 ms the old client jumped 6
+  and 10 times, up to 7 tiles; the new one did not jump in two runs. Walks are numbered
+  now, and the page compares its prediction with the same step (MOVEMENT.md).
+- After a real refusal the player glides to the right tile instead of jumping there.
+- Holding a key against a closed door asked too early, before the server had us in front
+  of it, and then again before the answer came, which shut the door. It asks once per
+  answer, from in front of the door. "Without stopping" was refused a few times because
+  the step carried the height of the door's top.
+- Click-to-walk and follow are planned from where the steps already sent lead.
+- Item moves and walking steps reach the server in the order they were made.
+- A silent server is named on the screen after five seconds, with a count. The session
+  ends after 60, and play goes on if the link comes back sooner.
+- Paralysis stops the prediction.
+
+Also checked, by comparing the page with what a second client saw: random walks in town,
+stairs and slopes up and down (no height went the wrong way), a click-walk through two
+doors, following someone, a spell cast at a creature and the fight after it.
+
+With two characters: buying from a player vendor from the item's menu and by speech,
+which both need the item clicks of pull request 21; bank deposit, balance, withdrawal, a
+cheque written and cashed, and the limits; joining and leaving a guild at its stone; and
+on newer rules founding a guild, an invitation declined and one accepted.
+
+Not checked: a real internet connection, packet loss (TCP shows it as delay), a weapon
+hit landing on the slow link, boats and house design on it, guild wars, and
+the installed apps.

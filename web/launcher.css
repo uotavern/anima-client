@@ -62,6 +62,7 @@
 .launcher-account-identity { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 @media (max-width: 600px) { .launcher-account-identity { grid-template-columns: minmax(0, 1fr); } }
 
+#server-silent:not([hidden]) { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 900; padding: 10px 18px; border: 1px solid #a4574a; border-radius: 8px; background: #1d1517; color: #f0d9cf; font-size: 14px; pointer-events: none; }
 #client-connection:not([hidden]) { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: #05070abb; }
 .connection-notice { width: min(430px, 100%); padding: 26px; border: 1px solid #796a50; border-radius: 12px; background: #151d27; box-shadow: 0 20px 80px #0009; font: 13px/1.6 system-ui, sans-serif; }
 .connection-notice h2 { margin: 0; font-size: 20px; color: #e9e1d4; }

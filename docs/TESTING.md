@@ -392,6 +392,18 @@ scripts/gm.sh 8788 --raw 'autoattack'      # fight it (already-supported /input 
 
 ---
 
+### Play on a slow or dead link
+
+```bash
+python3 scripts/lagproxy.py 2694 127.0.0.1:2594 --rtt 300 --jitter 80
+cargo run -p anima-net --bin play -- 127.0.0.1 2694 <user> <pass>
+kill -USR1 <proxy pid>   # nothing gets through; again to let it flow
+```
+
+Anything about walking, doors or item moves needs a pass like this: a shard on the same
+machine hides mistakes in how steps in flight are handled. Compare with a second client
+connected directly.
+
 ## 8. Troubleshooting: `play: connection closed` during rapid commands
 
 If a headless `play` session dies with `play: connection closed` while you're

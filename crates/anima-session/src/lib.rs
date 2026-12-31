@@ -192,6 +192,8 @@ pub enum DriverError {
     LoginCancelled,
     /// A transport or handshake phase exceeded its bounded wait.
     LoginTimeout,
+    /// In game, the server stopped answering without closing the connection.
+    LinkLost,
 }
 
 impl std::fmt::Display for DriverError {
@@ -205,6 +207,7 @@ impl std::fmt::Display for DriverError {
             DriverError::CharacterChoiceCancelled => write!(f, "character choice cancelled"),
             DriverError::LoginCancelled => write!(f, "connection cancelled"),
             DriverError::LoginTimeout => write!(f, "server response timed out"),
+            DriverError::LinkLost => write!(f, "the server stopped answering"),
         }
     }
 }
@@ -236,6 +239,12 @@ const PUMP_READ_TIMEOUT: Duration = Duration::from_millis(20);
 /// keepalive kept the connection alive but measured latency once every half
 /// minute. Two bytes a second each way.
 const PING_INTERVAL: Duration = Duration::from_secs(1);
+
+/// A server that echoes pings and then says nothing at all for this long is gone.
+/// A cable pulled or a NAT entry dropped closes nothing, so the socket alone would
+/// leave the player in a frozen world. Longer than any world save worth surviving,
+/// shorter than ServUO's own 90 s idle drop.
+const LINK_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How often we ask the shard where our out-of-view party/guild members are
 /// (0xF0). ClassicUO's `WorldMapEntityManager` polls every 250 ms; that cadence
@@ -575,7 +584,12 @@ pub struct Session {
     journal_cursor: usize,
     pub world: World,
     pub confirms: u32,
+    /// Refused steps that applied to us. The refusals the server sends for steps
+    /// already given up are not counted (see [`Walker::on_deny`]).
     pub denies: u32,
+    denied_tile: Option<(u16, u16)>,
+    /// Number the caller gave the last walk it carried out; reported in the scene.
+    pub last_walk_id: u32,
     /// The active [`Action::WalkTo`] route, if any — see [`Session::advance_route`].
     route: Option<Route>,
     /// Last 0x38 server pathfinding event converted into `route`.
@@ -641,6 +655,9 @@ pub struct NetStats {
     /// Which slot the next ping will use, and when it went out.
     ping_idx: usize,
     ping_sent: Option<(u8, Instant)>,
+    /// When the oldest ping still waiting for any answer went out. Any byte from
+    /// the server clears it.
+    unanswered_since: Option<Instant>,
 }
 
 impl NetStats {
@@ -653,6 +670,15 @@ impl NetStats {
             return None;
         }
         Some((answered.iter().map(|&p| p as u64).sum::<u64>() / answered.len() as u64) as u32)
+    }
+
+    /// How long the server has left our pings without a single byte in reply.
+    /// Zero until it has echoed one, since a shard need not answer 0x73.
+    pub fn silence(&self) -> Duration {
+        match self.unanswered_since {
+            Some(at) if self.ping_idx > 0 => at.elapsed(),
+            _ => Duration::ZERO,
+        }
     }
 
     /// A 0x73 came back. Only the sequence byte we are waiting on counts — a
@@ -766,6 +792,8 @@ impl Session {
             world,
             confirms: 0,
             denies: 0,
+            denied_tile: None,
+            last_walk_id: 0,
             route: None,
             server_pathfind_seq: 0,
             logout_pending: false,
@@ -1679,6 +1707,7 @@ impl Session {
             // Remember which sequence is outstanding so the echo can be timed;
             // an unanswered one is simply overwritten by the next send.
             self.stats.ping_sent = Some((self.ping_seq, Instant::now()));
+            self.stats.unanswered_since.get_or_insert_with(Instant::now);
             self.ping_seq = self.ping_seq.wrapping_add(1);
             self.last_ping = Instant::now();
         }
@@ -1711,10 +1740,16 @@ impl Session {
             Ok(0) => return Err(DriverError::ConnectionClosed),
             Ok(n) => {
                 self.stats.bytes_in += n as u64;
+                self.stats.unanswered_since = None;
                 self.decoder.feed(&buf[..n]);
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => {
-                return Ok(0)
+                // Only after an empty read: a caller that paused for a minute has
+                // the answers waiting in the socket.
+                if self.stats.silence() >= LINK_TIMEOUT {
+                    return Err(DriverError::LinkLost);
+                }
+                return Ok(0);
             }
             Err(e) => return Err(DriverError::Io(e)),
         }
@@ -1770,13 +1805,15 @@ impl Session {
             }
             // 0x21 DenyWalk: [id][seq][x:u16][y:u16][dir:u8][z:i8]
             Some(0x21) if frame.len() >= 8 => {
-                self.denies += 1;
                 let seq = frame[1];
                 let x = u16::from_be_bytes([frame[2], frame[3]]);
                 let y = u16::from_be_bytes([frame[4], frame[5]]);
                 let dir = frame[6] & 0x07;
                 let z = frame[7] as i8;
-                self.walker.on_deny(&mut self.world, seq, x, y, z, dir);
+                if let Some(denied) = self.walker.on_deny(&mut self.world, seq, x, y, z, dir) {
+                    self.denies += 1;
+                    self.denied_tile = denied.tile;
+                }
             }
             // 0x73 Ping echo: ServUO sends back the sequence byte we chose, which
             // is what makes this a round-trip measurement rather than a guess.
@@ -1850,7 +1887,29 @@ impl Session {
     /// the pending budget allows; the caller should [`pump_once`](Self::pump_once)
     /// to receive the confirm/deny. Returns whether a packet was sent.
     pub fn walk(&mut self, dir: u8, run: bool) -> Result<bool, DriverError> {
-        if let Some(packet) = self.walker.step(&mut self.world, dir, run) {
+        self.walk_at(dir, run, None)
+    }
+
+    /// Where the steps already sent will leave us: `(x, y, z, dir)`. The next step
+    /// starts here, not at the last confirmed tile.
+    pub fn predicted_pose(&self) -> (u16, u16, i8, u8) {
+        self.walker.tail(&self.world)
+    }
+
+    /// Whether another step may be sent now (at most five wait for an answer).
+    pub fn can_step(&self) -> bool {
+        self.walker.can_step()
+    }
+
+    /// The tile the server last refused us, once.
+    pub fn take_denied_tile(&mut self) -> Option<(u16, u16)> {
+        self.denied_tile.take()
+    }
+
+    /// [`walk`](Self::walk) for a caller that has the map and so knows the height
+    /// the step ends at.
+    pub fn walk_at(&mut self, dir: u8, run: bool, z: Option<i8>) -> Result<bool, DriverError> {
+        if let Some(packet) = self.walker.step_at(&mut self.world, dir, run, z) {
             self.send(&packet)?;
             Ok(true)
         } else {
@@ -2112,6 +2171,21 @@ fn connect_game_server(
 #[cfg(test)]
 mod net_stats_tests {
     use super::*;
+
+    #[test]
+    fn silence_counts_only_for_a_server_that_answers_pings() {
+        let long_ago = Instant::now() - LINK_TIMEOUT;
+        let mut st = NetStats {
+            unanswered_since: Some(long_ago),
+            ..NetStats::default()
+        };
+        assert_eq!(st.silence(), Duration::ZERO, "never echoed a ping");
+        st.ping_sent = Some((1, Instant::now()));
+        st.ping_echo(1);
+        assert!(st.silence() >= LINK_TIMEOUT);
+        st.unanswered_since = None; // anything received
+        assert_eq!(st.silence(), Duration::ZERO);
+    }
 
     #[test]
     fn ping_averages_only_answered_slots() {

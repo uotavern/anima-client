@@ -91,6 +91,15 @@ fn unbar(text: &str) -> String {
     text.replace('\u{1}', "|")
 }
 
+/// The number a page gives its `walk:<dir>:<run>:<id>`; 0 when there is none.
+pub(super) fn walk_id(body: &str) -> u32 {
+    let mut p = body.trim().split(':');
+    match p.next() {
+        Some("walk") => p.nth(2).and_then(|id| id.parse().ok()).unwrap_or(0),
+        _ => 0,
+    }
+}
+
 /// Parse a `cmd:arg` input line into an [`Action`]. Supported:
 /// `walk:<dir>:<run>` · `run:<dir>` · `say:<text>` (plus the same-shaped
 /// `whisper:` / `yell:` / `emote:` / `guild:` / `alliance:`, which differ only
@@ -805,6 +814,17 @@ mod command_tests {
     //! `hue_palette_tests` next door, which is where they landed rather than
     //! where they belonged — the module had become whatever was nearest.
     use super::*;
+
+    #[test]
+    fn walks_carry_an_optional_number() {
+        assert_eq!(walk_id("walk:3:1:42"), 42);
+        assert_eq!(walk_id("walk:3:1"), 0);
+        assert_eq!(walk_id("use:3:1:42"), 0);
+        assert!(matches!(
+            parse_command("walk:3:1:42"),
+            Some(Action::Walk { dir: 3, run: true })
+        ));
+    }
 
     #[test]
     fn huepick_command_preserves_picker_serial_and_hue() {
