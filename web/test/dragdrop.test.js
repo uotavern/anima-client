@@ -650,3 +650,89 @@ test("the pending-placement queue is capped so a server that never acks cannot g
   eq(ctx.run("pendingPlacements[0]"), 68, "the OLDEST entries are the ones dropped");
   eq(ctx.sent.length, 100, "every command still went out");
 });
+
+// ── items as pictures: the target cursor and the context menu ──────────────
+
+// A whole left click on a bag cell, as the browser reports it.
+function clickCell(ctx, cell, { x = 232, y = 152, type = "click", shiftKey = false } = {}) {
+  const at = { target: cell, clientX: x, clientY: y, shiftKey };
+  pointer(ctx, "pointerdown", at);
+  pointer(ctx, "pointerup", at);
+  return pointer(ctx, type, at);
+}
+const bagCell = (ctx, serial) => ctx.run(`dialogWindow("containers", 0x500).body`).querySelector(`[data-serial="${serial}"]`);
+
+test("a target cursor is answered by an item in a bag, and by nothing twice", () => {
+  for (const grid of [true, false]) {
+    const ctx = world(dndCtx(), { equip: BACKPACK, contItems: [inBag(0x201, 0x0F52)], target: { active: 1, flag: 0 } });
+    openBag(ctx, { grid, over: 0x201 });
+    ctx.sent.length = 0;
+    clickCell(ctx, bagCell(ctx, 0x201));
+    deepEq(ctx.sent, ["target:513"], `grid=${grid}`);
+    eq(ctx.run("groundDrag"), null, "the press arms no drag");
+    // The scene has moved on: the second half of a double-click must not use it.
+    ctx.run("scene.target = { active: 0, flag: 0 }; updateTargetUI();");
+    clickCell(ctx, bagCell(ctx, 0x201), { type: "dblclick" });
+    deepEq(ctx.sent, ["target:513"], "no use after the target");
+  }
+});
+
+test("a target cursor leaves the loot in a corpse", () => {
+  const ctx = world(dndCtx(), { equip: BACKPACK, contItems: [inBag(0x201, 0x0F52)], target: { active: 1, flag: 0 } });
+  openBag(ctx, { grid: true, over: 0x201 });
+  ctx.run(`dialogWindow("containers", 0x500).body.classList.add("cont-loot")`);
+  ctx.sent.length = 0;
+  const cell = bagCell(ctx, 0x201);
+  const at = { target: cell, clientX: 232, clientY: 152 };
+  pointer(ctx, "pointerdown", at);
+  ctx.run("scene.target = { active: 0, flag: 0 }; updateTargetUI();");
+  ctx.advance(900);                                  // a slow press
+  pointer(ctx, "pointerup", at);
+  const click = ctx.event("click", Object.assign({ bubbles: true }, at));
+  ctx.sandbox.dispatchEvent(click);
+  eq(click.propagationStopped, true, "the cell's own loot click never runs");
+  ctx.advance(1000);
+  deepEq(ctx.sent, ["target:513"]);
+});
+
+test("one click on an item asks for its menu, a double-click only uses it", () => {
+  const ctx = world(dndCtx(), { equip: BACKPACK, contItems: [inBag(0x201, 0x0F52)] });
+  openBag(ctx, { grid: true, over: 0x201 });
+  ctx.setNow(5000);
+  ctx.sent.length = 0;
+  clickCell(ctx, bagCell(ctx, 0x201));
+  deepEq(ctx.sent, [], "a second click may still come");
+  ctx.advance(300);
+  deepEq(ctx.sent, ["popupreq:513"]);
+  deepEq([ctx.run("lastMenuX"), ctx.run("lastMenuY")], [232, 152], "at the cursor");
+  ctx.sent.length = 0;
+  clickCell(ctx, bagCell(ctx, 0x201));
+  clickCell(ctx, bagCell(ctx, 0x201));
+  pointer(ctx, "dblclick", { target: bagCell(ctx, 0x201), clientX: 232, clientY: 152 });
+  ctx.advance(300);
+  deepEq(ctx.sent, [], "no menu");
+});
+
+test("with menus on Shift a plain click asks for none", () => {
+  const ctx = world(dndCtx(), { equip: BACKPACK, contItems: [inBag(0x201, 0x0F52)] });
+  openBag(ctx, { grid: true, over: 0x201 });
+  ctx.setNow(5000);
+  ctx.run("settings.shiftMenu = true;");
+  ctx.sent.length = 0;
+  clickCell(ctx, bagCell(ctx, 0x201));
+  ctx.advance(300);
+  deepEq(ctx.sent, []);
+  clickCell(ctx, bagCell(ctx, 0x201), { shiftKey: true });
+  ctx.advance(300);
+  deepEq(ctx.sent, ["popupreq:513"]);
+});
+
+test("a target cursor is answered by a worn item in the paperdoll list", () => {
+  const ctx = world(dndCtx(), { equip: [...BACKPACK, { serial: 0x300, layer: 6, g: 0x1408 }], target: { active: 1, flag: 0 } });
+  ctx.run("pdTarget = null; paperdollOn = true; refreshPaperdoll();");
+  const icon = ctx.document.querySelector('#paperdoll .eq-icon[data-serial="768"]');
+  ok(icon, "listed");
+  ctx.sent.length = 0;
+  clickCell(ctx, icon);
+  deepEq(ctx.sent, ["target:768"]);
+});
