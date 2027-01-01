@@ -1,0 +1,20 @@
+{
+  "kind": "release",
+  "tag": "v0.9.0",
+  "title": "Anima v0.9.0 — smooth on a slow connection, and much more to play",
+  "content": "Anima v0.9.0 is out, the first public version since v0.6.0. Playing on a server far away is much smoother, and much more of the game works.\n\n## Smooth on a slow connection\n\nRunning no longer throws you back when the server takes a while to answer. Doors open once when you walk into them, and click-to-walk and follow keep up. If the server goes quiet, the screen says so, and play goes on if it comes back within a minute.\n\n## Shops, bags and dialogs\n\nClick an item in a bag for its menu, or to answer a target cursor. That is how you buy from another player's vendor. Bags can be shown as a grid, searched and sorted. Server dialogs are drawn with their own panels, pictures and buttons.\n\n## More of the classic client\n\nThe remaining ClassicUO macros, macro buttons on the screen, and many more options. Game windows work from the keyboard, and books, boards and map items look and work as they should.\n\n## Keep your worlds\n\nSave several servers and accounts, back up your settings, and give each character its own window layout.\n\nThe screenshots were taken on a local ServUO test shard.\n\n**For Apple Silicon Macs and Windows x64.** Bring your own Ultima Online game files and shard account. The Windows installer is unsigned, so Windows may warn, and this Windows version has not been played by hand yet. The release notes list the other known limits.",
+  "images": [
+    {
+      "path": "docs/updates/images/v0.9.0-silent-server.jpg",
+      "alt": "A notice at the top of the game says the server has not answered for nine seconds"
+    },
+    {
+      "path": "docs/updates/images/v0.9.0-vendor-item.jpg",
+      "alt": "A player vendor's backpack open, with a Buy menu on a weapon and the seller's description"
+    },
+    {
+      "path": "docs/updates/images/v0.9.0-guild-dialog.jpg",
+      "alt": "The guild window drawn as a scroll with its own buttons"
+    }
+  ]
+}
