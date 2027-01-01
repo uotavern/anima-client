@@ -13,6 +13,8 @@ import urllib.request
 ROOT = Path(__file__).resolve().parent.parent
 REPOSITORY = 'uotavern/anima-client'
 ENDPOINT = 'https://www.uotavern.com/forum/api/client-updates'
+# The site's edge refuses urllib's default agent (HTTP 403, code 1010).
+USER_AGENT = 'anima-client-publisher/1.0'
 
 def git(*args):
     return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
@@ -81,7 +83,7 @@ def send(payload,publish):
         print(json.dumps(payload,ensure_ascii=False,indent=2));return
     token=os.environ.get('UOTAVERN_PUBLISH_TOKEN')
     if not token:raise ValueError('UOTAVERN_PUBLISH_TOKEN is not configured.')
-    request=urllib.request.Request(ENDPOINT,data=json.dumps(payload).encode(),headers={'Content-Type':'application/json','Authorization':'Bearer '+token},method='POST')
+    request=urllib.request.Request(ENDPOINT,data=json.dumps(payload).encode(),headers={'Content-Type':'application/json','Authorization':'Bearer '+token,'User-Agent':USER_AGENT},method='POST')
     try:
         with urllib.request.urlopen(request,timeout=45) as response:result=json.load(response)
     except urllib.error.HTTPError as error:
