@@ -11,7 +11,7 @@ import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
-REPOSITORY = 'hulryung-uo/anima-client'
+REPOSITORY = 'uotavern/anima-client'
 ENDPOINT = 'https://www.uotavern.com/forum/api/client-updates'
 
 def git(*args):

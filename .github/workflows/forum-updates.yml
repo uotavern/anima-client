@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.repository == 'hulryung-uo/anima-client' && (github.event_name != 'release' || (!github.event.release.draft && !github.event.release.prerelease))
+    if: github.repository == 'uotavern/anima-client' && (github.event_name != 'release' || (!github.event.release.draft && !github.event.release.prerelease))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
