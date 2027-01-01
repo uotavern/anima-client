@@ -887,3 +887,14 @@ on newer rules founding a guild, an invitation declined and one accepted.
 Not checked: a real internet connection, packet loss (TCP shows it as delay), a weapon
 hit landing on the slow link, boats and house design on it, guild wars, and
 the installed apps.
+
+## v0.9.0 built and started on a Mac (2027-01-01)
+
+Built locally from `main` with both of the changes above, ad-hoc signed, arm64. The app
+was copied out of the disk image and started with its own settings folder. It read the
+game files, signed in to a disposable shard behind a 300 ms link, walked by click-to-walk,
+spoke, and counted the silence of a link that died and came back. These were driven and
+read over the app's local HTTP port. The full `scripts/check.sh`, desktop included, passed.
+
+Not checked: what the app's window draws and its keyboard (screen capture was not allowed
+on this Mac), the signed and notarized build, and the Windows app.
