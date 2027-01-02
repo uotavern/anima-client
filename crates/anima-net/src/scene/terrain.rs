@@ -35,6 +35,7 @@ pub(super) fn emit_tiles(
     center: (i64, i64, i32),
     max_z: i32,
     no_draw_roofs: bool,
+    land_radius: i64,
     lights: &mut Vec<Value>,
 ) -> TileEmission {
     let (px, py, pz) = center;
@@ -54,6 +55,10 @@ pub(super) fn emit_tiles(
     /// The drawn-sprite budget. Named rather than a bare literal because it is
     /// now one of three separate budgets, and only this one bounds pixels.
     const DRAWN_STATIC_CAP: usize = 4000;
+    // The budgets were measured on the smallest window; a wider one holds more.
+    let area = |r: i64| ((2 * r + 1) * (2 * r + 1)) as usize;
+    let scaled = |cap: usize| cap * area(land_radius) / area(LAND_RADIUS);
+    let (hidden_cap, drawn_cap) = (scaled(HIDDEN_STATIC_CAP), scaled(DRAWN_STATIC_CAP));
     let mut n_hidden = 0usize;
     // Never-drawn (`nd`) pathing records — charged separately from both draw
     // budgets so a crowded screen can never spend the pathing one.
@@ -179,8 +184,8 @@ pub(super) fn emit_tiles(
     // Computed once (doesn't vary per tile) for the `walk` chain-radius
     // fast path below — see `blocking_item_at`'s doc.
     let ghost = player_is_ghost(world);
-    for dy in -LAND_RADIUS..=LAND_RADIUS {
-        for dx in -LAND_RADIUS..=LAND_RADIUS {
+    for dy in -land_radius..=land_radius {
+        for dx in -land_radius..=land_radius {
             let (x, y) = (px + dx, py + dy);
             if x < 0 || y < 0 {
                 tiles.push_str(
@@ -429,9 +434,9 @@ pub(super) fn emit_tiles(
                     // PATH_RADIUS at map1 (1499,1455) and 3538 at map5 (750,3365).
                     // Now an over-budget object degrades to a never-drawn record.
                     let over_budget = if hz {
-                        n_hidden >= HIDDEN_STATIC_CAP
+                        n_hidden >= hidden_cap
                     } else {
-                        n_statics >= DRAWN_STATIC_CAP
+                        n_statics >= drawn_cap
                     };
                     if over_budget {
                         if dx.abs() <= PATH_RADIUS

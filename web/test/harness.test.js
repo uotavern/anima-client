@@ -145,7 +145,7 @@ test("the whole client can be booted head-less", async () => {
   ctx.mountPage();                                // index.html's real body
   ctx.loadAll({ boot: true });
   await ctx.flush(4);
-  ok(ctx.fetchLog.includes("scene.json?0"), `boot polled the scene; asked for ${ctx.fetchLog.slice(0, 4)}`);
+  ok(ctx.fetchLog.some((u) => u.startsWith("scene.json?0")), `boot polled the scene; asked for ${ctx.fetchLog.slice(0, 4)}`);
   const app = ctx.get("app");
   ok(app && app.stage.children.length >= 5, "the Pixi stage got its layers");
   between(ctx.document.querySelectorAll("[id]").length, 100, 400, "the real page markup is mounted");

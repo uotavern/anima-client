@@ -994,6 +994,7 @@ function setupInput() {
   document.getElementById("wmclose").addEventListener("click", closeWorldmap);
   document.getElementById("minilabel").addEventListener("click", openWorldmap);
   document.getElementById("mutebtn")?.addEventListener("click", toggleMute);
+  document.getElementById("helpbtn")?.addEventListener("click", toggleHudHelp);
   document.getElementById("logoutbtn")?.addEventListener("click", () => requestLogout());
   // Options panel: button toggles, ✕ closes, title bar drags. Changes persist
   // immediately and apply live (audio volume now; display toggles next repaint).

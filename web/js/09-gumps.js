@@ -1101,6 +1101,13 @@ function toggleHud() {
   applyHudVisibility();
   setStatus(hudHidden ? "status panel hidden (U)" : "status panel shown");
 }
+// The key list is for the first minutes, so it stays folded until asked for.
+function toggleHudHelp() {
+  const help = document.getElementById("hud-help");
+  help.hidden = !help.hidden;
+  document.getElementById("hud").classList.toggle("helping", !help.hidden);   // over the journal
+  document.getElementById("helpbtn").setAttribute("aria-expanded", String(!help.hidden));
+}
 function toggleJournal() {
   journalHidden = !journalHidden;
   preferenceStorage.setItem("anima.journalHidden", journalHidden ? "1" : "0");

@@ -318,7 +318,7 @@ const SETTINGS_DEFAULTS = {
   ignoreGuild: false, ignoreAlliance: false, // IgnoreGuildMessages / IgnoreAllianceMessages
   overheadParty: true,         // OverheadPartyMessages
   fields: "normal",            // FieldsType: normal | static | tile
-  grayFar: true,               // NoColorObjectsOutOfRange
+  grayFar: false,              // NoColorObjectsOutOfRange
   saveBars: false,             // SaveHealthbars
   tipOpacity: 0.94,            // TooltipBackgroundOpacity
   backgroundSound: true,       // ReproduceSoundsInBackground

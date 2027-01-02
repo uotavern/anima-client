@@ -22,7 +22,7 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
@@ -45,7 +45,8 @@ use crate::launcher::{CachedCharacter, LauncherStore};
 use crate::regions::GuardRect;
 use crate::scene::{
     build_scene, calculate_new_z, can_step_to, can_walk, decide_blocked_step, door_blocking_at,
-    render_worldmap, BlockedStepAction, DoorUseAttempt, MapTerrain, StepDeny, WORLDMAP_STEP,
+    render_worldmap, BlockedStepAction, DoorUseAttempt, MapTerrain, StepDeny, LAND_RADIUS,
+    WORLDMAP_STEP,
 };
 use crate::{connection::LoginControl, DriverError, Endpoint, Session};
 
@@ -215,6 +216,8 @@ pub struct PlayServer {
     facet: Arc<AtomicU8>,
     /// Epoch-millis of the last `/scene.json` fetch — see [`Monitor::watching`].
     watch: Arc<AtomicU64>,
+    /// Map half-size the page last asked for — see [`crate::scene::land_radius`].
+    land: Arc<AtomicI64>,
     /// `speech.mul` — attached to each new [`Session`] so Say encodes keywords.
     speech: Option<Speeches>,
     tileart: Option<Arc<TileArt>>,
@@ -365,6 +368,7 @@ pub fn bind_with_launcher(cfg: PlayConfig, launcher: Arc<LauncherStore>) -> io::
     // Last `/scene.json` fetch, epoch-millis. Only consulted by spectators (see
     // `Monitor::watching`); the human `play` path builds every frame as before.
     let watch = Arc::new(AtomicU64::new(0));
+    let land = Arc::new(AtomicI64::new(LAND_RADIUS));
     // `Some(action)` = do it; `None` = stop walking now (key released). The
     // explicit stop clears `desired` immediately so the server doesn't keep pacing
     // for the desired_until window and overshoot past where the player stopped
@@ -475,6 +479,7 @@ pub fn bind_with_launcher(cfg: PlayConfig, launcher: Arc<LauncherStore>) -> io::
             facet: facet.clone(),
             read_only: cfg.read_only,
             watch: watch.clone(),
+            land: land.clone(),
             skillinfo,
             professions: professions.clone(),
             fonts: fonts.clone(),
@@ -504,6 +509,7 @@ pub fn bind_with_launcher(cfg: PlayConfig, launcher: Arc<LauncherStore>) -> io::
         sse_hub,
         facet,
         watch,
+        land,
         speech,
         tileart,
     })
@@ -533,6 +539,7 @@ pub struct Monitor {
     port: u16,
     scene: Arc<Mutex<String>>,
     watch: Arc<AtomicU64>,
+    land: Arc<AtomicI64>,
     multis: Option<Multis>,
     art: Option<Arc<Mutex<Art>>>,
     anim: Option<Arc<Anim>>,
@@ -601,6 +608,7 @@ impl Monitor {
             self.multis.as_ref(),
             self.tileart.as_deref(),
             &self.journal,
+            self.land.load(Ordering::Relaxed),
         );
         drop(art_guard);
         *self.scene.lock().unwrap() = json;
@@ -672,6 +680,7 @@ impl PlayServer {
             port: self.port,
             scene: self.scene,
             watch: self.watch,
+            land: self.land,
             multis: self.multis,
             art: self.art,
             anim: self.anim,
@@ -730,6 +739,7 @@ impl PlayServer {
             sse_hub,
             facet,
             watch: _watch,
+            land,
             speech,
             tileart,
         } = self;
@@ -1435,6 +1445,7 @@ impl PlayServer {
                         multis.as_ref(),
                         tileart.as_deref(),
                         &journal,
+                        land.load(Ordering::Relaxed),
                     );
                     drop(art_guard);
                     *scene.lock().unwrap() = json;

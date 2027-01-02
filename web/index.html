@@ -360,7 +360,16 @@
       }
       .jrnl-tab:hover { color: #c7d0dc; }
       .jrnl-tab.sel { color: #e6e9ee; border-color: #34404f; background: rgba(22, 28, 38, .9); }
-      #status { margin-top: 10px; color: #6b7280; font-size: 11px; }
+      #status { margin-top: 8px; color: #aeb8c4; font-size: 11px; }
+      #status:empty { display: none; }
+      #hud-buttons { display: flex; gap: 6px; margin-top: 10px; }
+      #hud-buttons button { flex: 1 1 auto; padding: 5px 4px; border-radius: 5px; cursor: pointer;
+        border: 1px solid #2a3a4a; background: #1b2530; color: #a9c3ea; font: inherit; font-size: 11px; white-space: nowrap; }
+      #hud-buttons button:hover, #hud-buttons button[aria-expanded="true"] { background: #26384a; color: #fff; }
+      #hud.helping { z-index: 19; background: rgba(11, 13, 16, .96); }
+      #hud-help dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 10px 0 0;
+        font-size: 11px; color: #9aa4b1; }
+      #hud-help dt { color: #c7d0dc; } #hud-help dd { margin: 0; }
       .legend { margin-top: 10px; font-size: 11px; color: #6b7280; }
       .sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 4px -1px 8px; }
       /* ---- right-click context (popup) menu (0xBF/0x14) ---- */
@@ -1453,7 +1462,7 @@
         <div id="lg-server-list" class="launcher-server-list"></div>
         <button type="button" id="lg-new-server" class="launcher-button">＋ Add server</button>
         <p id="lg-storage-note" class="launcher-muted"></p>
-        <button id="lg-settings-data" class="launcher-secondary" type="button">Settings & backups</button>
+        <button id="lg-settings-data" class="launcher-button" type="button">Settings & backups</button>
         <details class="launcher-backups" id="lg-backup-tools">
           <summary>Worlds &amp; accounts backup</summary>
           <p class="launcher-muted">Keep your servers, notes and account names. Passwords and cached status are excluded.</p>
@@ -1692,21 +1701,42 @@
       <div class="k">Stamina</div><div class="bar stam"><span id="stam"></span></div>
       <div class="row"><span class="k">STR/DEX/INT</span><span id="stats">—</span></div>
       <div class="row"><span class="k">Gold</span><span id="gold">—</span></div>
-      <div class="legend">
-        real UO terrain · blocked = reddened
-        <span class="sw" style="background:#fff;border-radius:50%"></span>you
-        <span class="sw" style="background:#e5484d;border-radius:50%"></span>mob
-        <span class="sw" style="background:#e2b340"></span>item
-      </div>
       <div id="jrnl-tabs"></div>
       <div id="journal"></div>
-      <div id="status">connecting…</div>
-      <div id="diag" class="legend" style="margin-top:6px; color:#6b7280"></div>
-      <div class="legend" style="margin-top:10px">
-        <b>controls:</b> WASD/arrows move · Q/E/Z/C diagonals · Alt+click = follow · Enter chat · M map · P doll · I bag · K spells · L skills · O macros · G all-names · R guard-zone lines · J journal · F6 windows by keyboard · N <button id="mutebtn" type="button" style="cursor:pointer">sound</button> · <button id="optbtn" type="button" style="cursor:pointer">⚙ options</button> · <button id="logoutbtn" type="button" style="cursor:pointer">⎋ log out</button>
+      <div id="hud-buttons">
+        <button id="helpbtn" type="button" aria-expanded="false" aria-controls="hud-help">controls</button>
+        <button id="mutebtn" type="button" title="Sound (N)">sound</button>
+        <button id="optbtn" type="button">options</button>
+        <button id="logoutbtn" type="button">log out</button>
       </div>
-      <div class="legend" style="margin-top:6px">
-        <b>targeting:</b> F last target · Shift+F attack last · V target self · X bandage self · Shift+X bandage last · right-click closes a window
+      <div id="status">connecting…</div>
+      <div id="hud-help" hidden>
+        <dl>
+          <dt>W A S D, arrows</dt><dd>move; Q E Z C go diagonally, Shift runs</dd>
+          <dt>Alt+click</dt><dd>follow</dd>
+          <dt>Enter</dt><dd>chat</dd>
+          <dt>I</dt><dd>bag</dd>
+          <dt>P</dt><dd>paperdoll</dd>
+          <dt>K, L</dt><dd>spells, skills</dd>
+          <dt>J, U</dt><dd>journal, this panel</dd>
+          <dt>M, B</dt><dd>small map, world map</dd>
+          <dt>O</dt><dd>macros</dd>
+          <dt>G, R</dt><dd>all names, guard zone</dd>
+          <dt>N</dt><dd>sound</dd>
+          <dt>F6</dt><dd>windows by keyboard</dd>
+          <dt>Right-click</dt><dd>close a window</dd>
+        </dl>
+        <dl>
+          <dt>F, Shift+F</dt><dd>last target, attack last</dd>
+          <dt>V</dt><dd>target yourself</dd>
+          <dt>X, Shift+X</dt><dd>bandage yourself, last target</dd>
+        </dl>
+        <div class="legend">
+          Map: <span class="sw" style="background:#fff;border-radius:50%"></span>you
+          <span class="sw" style="background:#e5484d;border-radius:50%"></span>creature
+          <span class="sw" style="background:#e2b340"></span>item
+        </div>
+        <div id="diag" class="legend"></div>
       </div>
     </div>
     <div id="options" class="gump-win">

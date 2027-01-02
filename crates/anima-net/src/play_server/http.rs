@@ -38,6 +38,8 @@ pub(super) struct SpawnHttp {
     pub(super) read_only: bool,
     /// Epoch-millis of the last `/scene.json` fetch.
     pub(super) watch: Arc<AtomicU64>,
+    /// Map half-size the page asks for with `?land=`.
+    pub(super) land: Arc<AtomicI64>,
     /// Prebuilt `skills.mul` JSON for `GET /skillinfo.json`.
     pub(super) skillinfo: Arc<String>,
     pub(super) professions: Arc<String>,
@@ -76,6 +78,7 @@ pub(super) fn spawn_http(server: Arc<Server>, args: SpawnHttp) {
         facet,
         read_only,
         watch,
+        land,
         skillinfo,
         professions,
         fonts,
@@ -119,6 +122,7 @@ pub(super) fn spawn_http(server: Arc<Server>, args: SpawnHttp) {
         let guard_rects = guard_rects.clone();
         let house_catalog = house_catalog.clone();
         let watch = watch.clone();
+        let land = land.clone();
         let facet = facet.clone();
         let skillinfo = skillinfo.clone();
         let professions = professions.clone();
@@ -160,6 +164,7 @@ pub(super) fn spawn_http(server: Arc<Server>, args: SpawnHttp) {
                     facet: &facet,
                     read_only,
                     watch: &watch,
+                    land: &land,
                     skillinfo: &skillinfo,
                     professions: &professions,
                     fonts: &fonts,
@@ -205,6 +210,7 @@ pub(super) struct Ctx<'a> {
     pub(super) facet: &'a Arc<AtomicU8>,
     pub(super) read_only: bool,
     pub(super) watch: &'a Arc<AtomicU64>,
+    pub(super) land: &'a Arc<AtomicI64>,
     pub(super) skillinfo: &'a Arc<String>,
     pub(super) professions: &'a Arc<String>,
     pub(super) fonts: &'a Option<Arc<Fonts>>,
@@ -223,6 +229,7 @@ pub(super) fn handle_request(ctx: Ctx) {
         scene,
         read_only,
         watch,
+        land,
         tx,
         login,
         character,
@@ -528,6 +535,7 @@ pub(super) fn handle_request(ctx: Ctx) {
     } else if url == "/scene.json" {
         // Somebody is looking — let a session owner skip building frames nobody wants.
         watch.store(now_millis(), Ordering::Relaxed);
+        land.store(parse_land_query(&raw_url), Ordering::Relaxed);
         let mut body = scene.lock().unwrap().clone();
         if let Some(control) = active_login.lock().unwrap().as_ref() {
             if let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&body) {
@@ -1010,6 +1018,17 @@ pub(super) fn parse_terrain_query(raw_url: &str) -> TerrainQuery {
     q
 }
 
+/// `GET /scene.json?<stamp>&land=<tiles>`: how far out the page's window reaches.
+/// Absent or unreadable means the smallest map.
+fn parse_land_query(raw_url: &str) -> i64 {
+    let asked = raw_url
+        .split(['?', '&'])
+        .find_map(|kv| kv.strip_prefix("land="))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    crate::scene::land_radius(asked)
+}
+
 fn serve_terrain_json(
     terrain: &Option<Arc<Mutex<super::TerrainState>>>,
     art: &Option<Arc<Mutex<Art>>>,
@@ -1154,6 +1173,16 @@ mod csrf_tests {
         // Malformed request with no Host at all — nothing to compare against;
         // not this guard's job to reject it.
         assert!(origin_allowed(Some("http://evil.example"), None));
+    }
+
+    #[test]
+    fn a_page_asks_for_as_much_map_as_its_window_shows() {
+        let land = super::parse_land_query;
+        assert_eq!(land("/scene.json?1767300000000"), crate::scene::LAND_RADIUS);
+        assert_eq!(land("/scene.json?1767300000000&land=31"), 31);
+        assert_eq!(land("/scene.json?land=2"), crate::scene::LAND_RADIUS);
+        assert_eq!(land("/scene.json?land=x"), crate::scene::LAND_RADIUS);
+        assert_eq!(land("/scene.json?land=900"), crate::scene::MAX_LAND_RADIUS);
     }
 
     #[test]

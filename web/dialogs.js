@@ -482,7 +482,7 @@ function clampAllWindows() {
 window.addEventListener("resize", clampAllWindows);
 
 function makeWindowFrame({
-  cls, title, bodyCls, cascade, pos, onClose, draggable = true,
+  cls, title, bodyCls, cascade, pos, size, onClose, draggable = true,
   resizable = false, geometryKey,
 }) {
   const el = document.createElement("div");
@@ -511,6 +511,9 @@ function makeWindowFrame({
   bar.appendChild(label);
   bar.appendChild(closer);
   const body = document.createElement("div");
+  // Like `pos`, set before anything records it: signing in puts every window
+  // back to its recorded default before applying what the character saved.
+  if (size) { body.style.width = size.width; body.style.height = size.height; }
   body.className = "gump-body" + (bodyCls ? " " + bodyCls : "");
   el.appendChild(bar);
   el.appendChild(body);

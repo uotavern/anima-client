@@ -56,6 +56,18 @@ function primeSeqRings(s) {
   primeDialogSeqs(s);
 }
 
+// How many tiles of map reach the corners of this window at this zoom, plus what
+// a hill or the next steps uncover. The server sends at least 24 and at most 44.
+const LAND_LEAST = 24, LAND_MOST = 44, LAND_SPARE = 3;
+function landNeeded() {
+  const { w, h } = renderSize();
+  return Math.max(LAND_LEAST, Math.min(LAND_MOST, Math.ceil((w + h) / (4 * HALF) / camZoom) + LAND_SPARE));
+}
+function landQuery() {
+  const n = landNeeded();
+  return n > LAND_LEAST ? "&land=" + n : "";
+}
+
 let scenePollPending = false, scenePollFailures = 0, scenePollRetryAt = 0;
 async function poll(force = false) {
   if (sceneReloading || scenePollPending || (!force && performance.now() < scenePollRetryAt)) return;
@@ -68,7 +80,7 @@ async function poll(force = false) {
     // resolve later, but must never commit its stale scene.
     const nextScene = await Promise.race([
       (async () => {
-        const r = await fetch("scene.json?" + Date.now(), { signal: controller.signal, cache: "no-store" });
+        const r = await fetch("scene.json?" + Date.now() + landQuery(), { signal: controller.signal, cache: "no-store" });
         if (!r.ok) throw new Error(r.status);
         const next = await r.json();
         if (!next || typeof next !== "object" || Array.isArray(next)) throw new Error("Invalid scene response");
@@ -165,7 +177,7 @@ async function poll(force = false) {
     updateDeathUI(scene); // grayscale + "You are dead" banner while the player is a ghost
     playSounds(scene);   // play new sound effects (0x54)
     updateMusic(scene);  // sync background music (0x6D)
-    setStatus("live · " + new Date().toLocaleTimeString());
+    statusTick();
   } catch (e) {
     if (!received) {
       scenePollFailures++;

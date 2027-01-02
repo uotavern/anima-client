@@ -62,13 +62,19 @@ pub(super) fn equip_conv_gump(wearer_body: u16, gump: u16) -> u16 {
 /// the radius from the scene so it adapts automatically.
 pub const RADIUS: i64 = 18;
 
-/// Half-size of the LAND-only window emitted beyond `RADIUS`, rendered by the
-/// client as a desaturated flat ring for spatial context (no statics/objects
-/// out there) — the "grayed-out terrain past your view range" ClassicUO look.
-/// Must stay bigger than `RADIUS`; land tiles out to here are cheap (no
-/// per-tile static fetch), so this can be pushed further than the view range
-/// without the cost `RADIUS` itself is capped by (see doc above).
+/// Half-size of the square of map emitted around the player, land and statics
+/// alike. Past `RADIUS` the shard tells us nothing, so only the map files speak
+/// there. This is the least a scene carries; a page whose window shows more asks
+/// for more (`land_radius`), or the corners of a wide window stay black.
 pub const LAND_RADIUS: i64 = 24;
+
+/// The most a page may ask for: the whole screen at the furthest zoom out.
+pub const MAX_LAND_RADIUS: i64 = 44;
+
+/// The map half-size for a page that asked for `asked` tiles.
+pub fn land_radius(asked: i64) -> i64 {
+    asked.clamp(LAND_RADIUS, MAX_LAND_RADIUS)
+}
 
 /// Statics/land within this Chebyshev distance of the player also carry the
 /// tiledata bits the browser needs to run `calculate_new_z` itself (see

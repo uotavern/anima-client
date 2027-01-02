@@ -79,6 +79,7 @@ pub fn build_scene(
     multis: Option<&Multis>,
     tileart: Option<&anima_assets::TileArt>,
     journal: &[Value],
+    land_radius: i64,
 ) -> String {
     // Decode any newly-arrived custom-house designs before anything below reads
     // `s.world` — needs `multis` for the foundation's `multi.mul` bounds, so it's
@@ -264,6 +265,7 @@ pub fn build_scene(
                 (px, py, pz),
                 max_z,
                 no_draw_roofs,
+                land_radius,
                 &mut lights,
             );
             // After the tile loop, so the static/multi torches it appends are
@@ -590,7 +592,7 @@ pub fn build_scene(
     let layout_identity = serde_json::to_string(s.layout_identity()).unwrap();
     format!(
         "{{\"sessionId\":{session_id},\"layoutIdentity\":{layout_identity},\"player\":{player},\
-         \"map\":{{\"cx\":{px},\"cy\":{py},\"radius\":{LAND_RADIUS},\"viewRange\":{RADIUS},\"tiles\":[{tiles}],\"maxZ\":{max_z},\"maxGroundZ\":{max_ground_z},\"noDrawRoofs\":{no_draw_roofs_u8},\"dbg\":{dbg}}},\
+         \"map\":{{\"cx\":{px},\"cy\":{py},\"radius\":{land_radius},\"viewRange\":{RADIUS},\"tiles\":[{tiles}],\"maxZ\":{max_z},\"maxGroundZ\":{max_ground_z},\"noDrawRoofs\":{no_draw_roofs_u8},\"dbg\":{dbg}}},\
          \"statics\":[{statics}],\"mobiles\":{mobiles},\"items\":{items},\"contItems\":{cont_items},\
          \"target\":{target},\"shop\":{shop},\"journal\":{journal},\"sounds\":{sounds},\"anims\":{anims},\"tanims\":{tanims},\"damage\":{damage},\"effects\":{effects},\"dragAnims\":{drag_anims},\"music\":{music},\
          \"light\":{light},\"weather\":{weather},\"weatherN\":{weather_n},\"season\":{season},\"lights\":{lights},\"buffs\":{buffs},\"skills\":{skills},\"gumps\":{gumps},\
@@ -650,6 +652,7 @@ pub fn build_terrain_window(
         center,
         ceiling.max_z,
         ceiling.no_draw_roofs,
+        LAND_RADIUS,
         &mut lights,
     );
     if tiles.ends_with(',') {

@@ -226,7 +226,9 @@ function drawMinimap(s) {
   // drawImage at -radius puts the player's tile at the canvas center.
   // Scale so the square canvas is INSCRIBED in the iso diamond (its corners land
   // on the window's edge tiles) → the radar fills with map, no black corners.
-  const iso = w / (2 * m.radius);
+  // A scene may carry more map than that (a wide or zoomed-out window); the radar
+  // keeps its own scale.
+  const iso = w / (2 * Math.min(m.radius, LAND_LEAST));
   ctx.save();
   ctx.translate(cx, cy);
   ctx.transform(iso, iso, -iso, iso, 0, 0);

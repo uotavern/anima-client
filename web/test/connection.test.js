@@ -5,6 +5,7 @@ function pollContext() {
   const ctx = newContext(); ctx.mountPage();
   ctx.load("00-state.js", "04-connection.js", "05-poll.js");
   ctx.set("showLogin", () => {}); ctx.set("setStatus", () => {}); ctx.set("diag", {});
+  ctx.set("renderSize", () => ({ w: 1280, h: 800 }));
   return ctx;
 }
 test("scene polling never overlaps while a previous body is pending", async () => {

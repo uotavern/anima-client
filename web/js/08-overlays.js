@@ -1462,13 +1462,30 @@ function invalidateJournal() {
 // timestamps and colours) addresses them by id, so the whole pipeline is
 // unchanged — only the container and who owns the sizing move.
 let journalWin = null;
+// Bottom right: clear of the map, the status panel above it and the chat line.
+const JOURNAL_W = 330, JOURNAL_EDGE = 12, JOURNAL_FOOT = 64;
+function journalPlace() {
+  const height = Math.round(Math.max(120, Math.min(300, window.innerHeight * 0.3)));
+  return { height, left: Math.max(0, window.innerWidth - JOURNAL_W - 22 - JOURNAL_EDGE),
+           top: Math.max(0, window.innerHeight - height - 52 - JOURNAL_FOOT) };
+}
+// It follows the window's corner until the player puts it somewhere.
+function reseatJournal() {
+  if (!journalWin || readWindowGeometry()[winKey(journalWin)]?.left != null) return;
+  const { left, top } = journalPlace();
+  const at = { left: left + "px", top: top + "px", right: "", bottom: "" };
+  windowDefaultPositions.set(journalWin, at);
+  Object.assign(journalWin.style, at);
+}
 function buildJournalWindow() {
   if (journalWin) return;
   const tabs = document.getElementById("jrnl-tabs");
   const log = document.getElementById("journal");
   if (!tabs || !log) return;
+  const place = journalPlace();
   const { el, body } = makeWindowFrame({
     cls: "journal-win", title: "JOURNAL", bodyCls: "jrnl-body", resizable: true,
+    pos: { left: place.left, top: place.top }, size: { width: JOURNAL_W + "px", height: place.height + "px" },
     // ✕ goes through the same toggle the J key uses, so the remembered
     // open/closed state stays in step however it was closed.
     onClose: () => { if (!journalHidden) toggleJournal(); },
@@ -1476,11 +1493,7 @@ function buildJournalWindow() {
   body.appendChild(tabs);
   body.appendChild(log);
   journalWin = el;
-  // First run only: seat it where the journal used to sit (under the HUD) at a
-  // usable default. A remembered geometry is applied by the framework and wins.
-  if (!body.style.width) { body.style.width = "330px"; body.style.height = "34vh"; }
-  if (!el.style.left) { el.style.left = "calc(100vw - 372px)"; el.style.top = "300px"; }
-  clampWindow(el);
+  window.addEventListener("resize", reseatJournal);
   applyJournalVisibility();
 }
 function applyJournalVisibility() {
@@ -1573,7 +1586,11 @@ function updateDiag() {
 }
 function bar(id, c, m) { document.getElementById(id).style.width = (m > 0 ? Math.round((c / m) * 100) : 0) + "%"; }
 function set(id, v) { const el = document.getElementById(id); if (el) el.textContent = v; }
-function setStatus(t) { set("status", t); }
+// A notice stays long enough to read; the line is empty the rest of the time.
+const STATUS_MS = 4000;
+let statusUntil = -1;   // "connecting…" is in the page from the start
+function setStatus(t) { set("status", t); statusUntil = performance.now() + STATUS_MS; }
+function statusTick() { if (statusUntil && performance.now() >= statusUntil) { statusUntil = 0; set("status", ""); } }
 
 
 // ---- death animation (ClassicUO's DisplayDeath + CorpseManager) -------------

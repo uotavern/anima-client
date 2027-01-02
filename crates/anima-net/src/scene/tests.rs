@@ -3104,6 +3104,7 @@ fn a_season_change_moves_no_pathing_field() {
             CENTER,
             127,
             false,
+            LAND_RADIUS,
             &mut lights,
         );
         let parse = |body: &str| -> Vec<Value> {
@@ -3217,6 +3218,7 @@ fn translucent_is_emitted_for_exactly_the_translucent_statics() {
         CENTER,
         127,
         false,
+        LAND_RADIUS,
         &mut lights,
     );
     let statics: Vec<Value> =
@@ -3286,6 +3288,7 @@ fn translucency_follows_the_seasonal_draw_graphic() {
             CENTER,
             127,
             false,
+            LAND_RADIUS,
             &mut lights,
         );
         let all: Vec<Value> =
@@ -3381,6 +3384,7 @@ fn drawn_projection(map: &mut MapData, multis: Option<&Multis>, c: (i64, i64, i3
         (c.0, c.1, c.2),
         ceil.max_z,
         ceil.no_draw_roofs,
+        LAND_RADIUS,
         &mut lights,
     );
     let statics: Vec<Value> =
@@ -3473,6 +3477,7 @@ fn ceiling_pathing_projection(map: &mut MapData, c: (i64, i64, i32)) -> Vec<Stri
         (c.0, c.1, c.2),
         ceil.max_z,
         ceil.no_draw_roofs,
+        LAND_RADIUS,
         &mut lights,
     );
     let statics: Vec<Value> =
@@ -3600,6 +3605,7 @@ fn ceiling_hidden_objects_are_emitted_and_inert() {
             (x, y, z),
             ceil.max_z,
             ceil.no_draw_roofs,
+            LAND_RADIUS,
             &mut lights,
         );
         assert!(
@@ -3683,6 +3689,7 @@ fn never_drawn_records_carry_pathing_and_nothing_else() {
             (x, y, z),
             ceil.max_z,
             ceil.no_draw_roofs,
+            LAND_RADIUS,
             &mut lights,
         );
         let statics: Vec<Value> =
@@ -3776,6 +3783,7 @@ fn multi_components_reach_the_browser_when_authoritative_but_invisible() {
         (boat_x, boat_y, boat_z),
         127,
         false,
+        LAND_RADIUS,
         &mut lights,
     );
     let statics: Vec<Value> =
